@@ -4056,6 +4056,7 @@ const getDiaTooltip = (diaItem: any): string => {
   const padroesConhecidos: Record<string, string> = {
     'F': 'Folga',
     'FR': 'Folga Feriado',
+    'RC': 'Recesso',
     'FE': 'Férias Regulamentares',
     'LM': 'Licença Médica',
     'LP': 'Licença Prêmio',
@@ -5677,7 +5678,7 @@ const calcularHorasSigla = (
   if (s in TURNOS_PLANTONISTA_MAP) return TURNOS_PLANTONISTA_MAP[s];
 
   if (
-    ['F', 'FOLGA', 'LM', 'LP', 'A', 'FJ', 'LIC', 'LMS', 'LMT', 'AF', 'AFASTAMENTO'].includes(s)
+    ['F', 'FOLGA', 'RC', 'RECESSO', 'LM', 'LP', 'A', 'FJ', 'LIC', 'LMS', 'LMT', 'AF', 'AFASTAMENTO'].includes(s)
   ) {
     return 0;
   }

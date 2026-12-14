@@ -337,9 +337,9 @@ class GradeProvider:
         if sigla_upper in GradeProvider.TURNOS_PLANTONISTA_MAP:
             return GradeProvider.TURNOS_PLANTONISTA_MAP[sigla_upper]
 
-        # Folgas e Afastamentos -> 0h
+        # Folgas, Recesso e Afastamentos -> 0h
         if (
-            sigla_upper in ["F", "FOLGA", "LM", "LP", "A", "FJ", "LIC", "PC1"]
+            sigla_upper in ["F", "FOLGA", "RC", "RECESSO", "LM", "LP", "A", "FJ", "LIC", "PC1"]
             or sigla_upper.startswith("FOLGA")
         ):
             return 0.0
@@ -974,7 +974,7 @@ class GradeProvider:
             for d_key, lista_og in dias_map_outras_list.items():
                 efetivos = [
                     x for x in lista_og
-                    if (x["sigla"] or "").strip().upper() not in ("FR", "FD", "FD0", "FER", "FERIADO", "F", "FOLGA", "FE", "FERIAS", "FÉRIAS")
+                    if (x["sigla"] or "").strip().upper() not in ("FR", "FD", "FD0", "FER", "FERIADO", "F", "FOLGA", "RC", "RECESSO", "FE", "FERIAS", "FÉRIAS")
                 ]
                 lista_filtrada = efetivos if efetivos else lista_og
                 dias_map_outras_list[d_key] = lista_filtrada
@@ -1274,8 +1274,8 @@ class GradeProvider:
                 s_ou = (d_item.get("outra_unidade_sigla") or "").strip().upper()
                 if (
                     s_at and s_ou
-                    and s_at not in ("F", "FOLGA", "FR", "FD", "FD0", "FER", "FERIADO", "FE", "FERIAS", "FÉRIAS")
-                    and s_ou not in ("F", "FOLGA", "FR", "FD", "FD0", "FER", "FERIADO", "FE", "FERIAS", "FÉRIAS")
+                    and s_at not in ("F", "FOLGA", "RC", "RECESSO", "FR", "FD", "FD0", "FER", "FERIADO", "FE", "FERIAS", "FÉRIAS")
+                    and s_ou not in ("F", "FOLGA", "RC", "RECESSO", "FR", "FD", "FD0", "FER", "FERIADO", "FE", "FERIAS", "FÉRIAS")
                     and s_at == s_ou
                 ):
                     alertas_inconsistencias.append({
@@ -2751,8 +2751,8 @@ class GradeProvider:
             # Feriados
             if s in ["FR", "FD0", "FERIADO"] or "FERIADO" in d:
                 return True
-            # Afastamentos / Licenças
-            if s in ["LM", "LP", "A", "FJ", "LIC", "LMS", "LMT", "AF", "AFASTAMENTO"] or "LICENÇA" in d or "LICENCA" in d or "AFASTAMENTO" in d:
+            # Afastamentos / Licenças / Recesso
+            if s in ["LM", "LP", "A", "FJ", "LIC", "LMS", "LMT", "AF", "AFASTAMENTO", "RC", "RECESSO"] or "LICENÇA" in d or "LICENCA" in d or "AFASTAMENTO" in d or "RECESSO" in d:
                 return True
             # Abonos
             if s.startswith("AB"):

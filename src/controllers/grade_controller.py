@@ -265,7 +265,7 @@ class GradeController:
             | set(GradeProvider.TURNOS_PLANTONISTA_MAP.keys())
             | {
                 "FE", "FERIAS", "FÉRIAS", "FR", "FD", "FD0", "FD6", "FD8", "FER", "FERIADO",
-                "F", "FOLGA", "ABONO", "AB", "LM", "LP", "LIC", "A", "AF", "FJ", "PC1",
+                "F", "FOLGA", "RC", "RECESSO", "ABONO", "AB", "LM", "LP", "LIC", "A", "AF", "FJ", "PC1",
                 "CH", "CH1", "CH2", "CH4", "CH6", "CH8", "CH10", "CH12", "CH12D", "CH12N", "CH24", "AC"
             }
         )
