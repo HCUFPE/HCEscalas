@@ -31,6 +31,7 @@
             <span>Consulta Pública de Escalas</span>
           </router-link>
           <router-link 
+            v-if="authStore.canAccessOrganizacaoEColaboradores"
             to="/funcionarios" 
             class="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-medium transition-all backdrop-blur-xs flex items-center gap-2 border border-white/20"
           >
@@ -60,6 +61,7 @@
       </router-link>
 
       <router-link 
+        v-if="authStore.canAccessOrganizacaoEColaboradores"
         to="/funcionarios" 
         class="bg-white p-5 rounded-2xl border border-gray-200 hover:border-paper-primary hover:shadow-md transition-all group flex flex-col justify-between"
       >

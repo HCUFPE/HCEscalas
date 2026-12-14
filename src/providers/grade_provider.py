@@ -733,6 +733,10 @@ class GradeProvider:
             else:
                 lotacao_atual = lotacoes_ativas[0] if lotacoes_ativas else None
 
+            # Regra DIVGP / Consulta Pública: quando restrito a publicadas, considera apenas grades com status 'Publicada'
+            if apenas_publicadas:
+                func_grades = [g for g in func_grades if g.status == "Publicada"]
+
             # Determinar a grade atual e outras grades (considerando o posto de serviço da lotação atual)
             posto_referencia = posto_id if posto_id is not None else (lotacao_atual.posto_id if lotacao_atual else None)
             if target_uorg_ids:
@@ -2154,7 +2158,7 @@ class GradeProvider:
             if r.get("grade_id") is not None and r.get("grade_status") == "Publicada"
         ]
 
-        # Enriquecer com nome da unidade
+        # Enriquecer com nome da unidade, último chefe de posto (elaborador) e último chefe de unidade (login e nome)
         uorgs_ids = list({r.get("uorg_id") or r.get("unidade_id") for r in publicadas_rows if (r.get("uorg_id") or r.get("unidade_id"))})
         uorgs_map: Dict[int, Dict[str, str]] = {}
         if uorgs_ids:
@@ -2165,11 +2169,100 @@ class GradeProvider:
                     "uorg_pai_nome": u_obj.uorg_pai.nome if u_obj.uorg_pai else "HC-UFPE"
                 }
 
+        grade_ids = [int(r["grade_id"]) for r in publicadas_rows if r.get("grade_id") is not None]
+        ultimo_posto_por_grade: Dict[int, str] = {}
+        ultimo_unidade_por_grade: Dict[int, str] = {}
+        criador_por_grade: Dict[int, str] = {}
+
+        if grade_ids:
+            stmt_movs = (
+                select(GradeMovimentacao)
+                .where(GradeMovimentacao.grade_id.in_(grade_ids))
+                .order_by(GradeMovimentacao.data_hora.desc(), GradeMovimentacao.id.desc())
+            )
+            movs = (await session.execute(stmt_movs)).scalars().all()
+            acoes_posto = {"ENVIO_LOTE_REVISAO", "ENVIO_REVISAO"}
+            acoes_unidade = {"ENVIO_LOTE_DIVGP", "ENVIO_DIVGP", "INICIO_REVISAO"}
+            for m in movs:
+                gid = int(m.grade_id)
+                usu = (m.usuario or "").strip()
+                if not usu:
+                    continue
+                acao_norm = (m.acao or "").strip().upper()
+                if acao_norm in acoes_posto and gid not in ultimo_posto_por_grade:
+                    ultimo_posto_por_grade[gid] = usu
+                if acao_norm in acoes_unidade and gid not in ultimo_unidade_por_grade:
+                    ultimo_unidade_por_grade[gid] = usu
+                if acao_norm == "CRIACAO_ESCALA" and gid not in criador_por_grade:
+                    criador_por_grade[gid] = usu
+
+        # Mapa de logins -> nome completo e nível (usuario_gerencias + fallback funcionarios.login_rede)
+        from src.models.usuario_gerencia import UsuarioGerencia
+        logins_candidatos = set()
+        for r in publicadas_rows:
+            gid = int(r["grade_id"])
+            for cand in (
+                ultimo_posto_por_grade.get(gid),
+                ultimo_unidade_por_grade.get(gid),
+                criador_por_grade.get(gid),
+                r.get("enviado_por"),
+                r.get("revisado_por"),
+            ):
+                if cand and str(cand).strip():
+                    logins_candidatos.add(str(cand).strip().lower())
+
+        nome_por_login: Dict[str, str] = {}
+        niveis_por_login: Dict[str, set] = {}
+        if logins_candidatos:
+            stmt_ug = select(UsuarioGerencia.usuario, UsuarioGerencia.nome, UsuarioGerencia.nivel).where(
+                func.lower(func.trim(UsuarioGerencia.usuario)).in_(list(logins_candidatos))
+            )
+            for usu_ug, nome_ug, nivel_ug in (await session.execute(stmt_ug)).all():
+                key = (usu_ug or "").strip().lower()
+                if not key:
+                    continue
+                if nome_ug and key not in nome_por_login:
+                    nome_por_login[key] = nome_ug.strip()
+                if nivel_ug:
+                    niveis_por_login.setdefault(key, set()).add(nivel_ug.strip().upper())
+
+            logins_sem_nome = [lg for lg in logins_candidatos if lg not in nome_por_login]
+            if logins_sem_nome:
+                stmt_func = select(Funcionario.login_rede, Funcionario.nome).where(
+                    Funcionario.login_rede.isnot(None),
+                    func.lower(func.trim(Funcionario.login_rede)).in_(logins_sem_nome)
+                )
+                for lr_f, nome_f in (await session.execute(stmt_func)).all():
+                    key = (lr_f or "").strip().lower()
+                    if key and nome_f and key not in nome_por_login:
+                        nome_por_login[key] = nome_f.strip()
+
         for r in publicadas_rows:
             uid = r.get("uorg_id") or r.get("unidade_id")
             info_u = uorgs_map.get(uid, {})
             r["unidade_nome"] = info_u.get("uorg_nome", "Unidade Hospitalar")
             r["uorg_pai_nome"] = info_u.get("uorg_pai_nome", "HC-UFPE")
+
+            gid = int(r["grade_id"])
+            chefe_unid_login = ultimo_unidade_por_grade.get(gid) or (r.get("revisado_por") or "").strip() or None
+            elab_posto_login = ultimo_posto_por_grade.get(gid)
+            if not elab_posto_login:
+                env_por = (r.get("enviado_por") or "").strip()
+                if env_por and (
+                    "POSTO" in niveis_por_login.get(env_por.lower(), set())
+                    or not chefe_unid_login
+                    or env_por.lower() != chefe_unid_login.lower()
+                ):
+                    elab_posto_login = env_por
+                else:
+                    criador = criador_por_grade.get(gid)
+                    if criador and "POSTO" in niveis_por_login.get(criador.lower(), set()):
+                        elab_posto_login = criador
+
+            r["elaborador_posto_login"] = elab_posto_login
+            r["elaborador_posto_nome"] = nome_por_login.get(elab_posto_login.lower()) if elab_posto_login else None
+            r["chefe_unidade_login"] = chefe_unid_login
+            r["chefe_unidade_nome"] = nome_por_login.get(chefe_unid_login.lower()) if chefe_unid_login else None
             # Ocultar turnos de outras unidades caso a outra grade não esteja publicada (apenas_publicadas=True já filtra em get_matrix_data)
 
         return {

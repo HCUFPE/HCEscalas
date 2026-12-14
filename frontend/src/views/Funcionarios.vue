@@ -6,7 +6,7 @@
         <h1 class="text-2xl font-bold text-gray-800">Colaboradores</h1>
         <p class="text-sm text-gray-500 mt-1">Gerenciamento de colaboradores, vínculos, escalas, lotações e férias</p>
       </div>
-      <div class="flex items-center gap-2">
+      <div v-if="canManageCollaboratorMaster" class="flex items-center gap-2">
         <button 
           @click="openModal()" 
           class="inline-flex items-center justify-center gap-2 bg-paper-primary hover:bg-paper-primary-hover text-white px-4 py-2.5 rounded-lg text-sm font-medium transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-paper-primary focus:ring-offset-2 shrink-0 cursor-pointer"
@@ -14,6 +14,17 @@
           <PlusIcon class="h-5 w-5" />
           <span>Novo Colaborador</span>
         </button>
+      </div>
+    </div>
+
+    <!-- Escopo Chefe de Unidade -->
+    <div v-if="isUorgScopedManager" class="p-4 bg-blue-50 border border-blue-200 rounded-xl text-xs sm:text-sm text-blue-900 flex items-start gap-2.5 shadow-xs">
+      <LockClosedIcon class="h-5 w-5 text-blue-600 shrink-0 mt-0.5" />
+      <div>
+        <p class="font-bold text-blue-950">Gestão de Alocação em Postos de Serviço — {{ userScope?.descricao_escopo || 'Sua Unidade' }}</p>
+        <p class="mt-0.5 text-blue-800">
+          Exibindo apenas os profissionais lotados na sua unidade organizacional. Clique no ícone de edição de um colaborador para alocá-lo em <b>postos de serviço da sua unidade ou de outras unidades</b>.
+        </p>
       </div>
     </div>
 
@@ -73,9 +84,9 @@
             @change="onFilterUorgChange"
             class="block w-full px-3 py-2 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-paper-primary focus:border-paper-primary text-xs sm:text-sm font-medium"
           >
-            <option value="TODOS">Todas as Lotações</option>
-            <option value="SEM_LOTACAO">⚠️ Sem Lotação Cadastrada</option>
-            <option v-for="u in sortedUnidades" :key="u.id" :value="u.id">
+            <option value="TODOS">{{ isUorgScopedManager ? 'Todas as Minhas Unidades' : 'Todas as Lotações' }}</option>
+            <option v-if="!isUorgScopedManager" value="SEM_LOTACAO">⚠️ Sem Lotação Cadastrada</option>
+            <option v-for="u in filterUnidadesOptions" :key="u.id" :value="u.id">
               {{ u.nome }} {{ u.sigla ? `(${u.sigla})` : '' }}
             </option>
           </select>
@@ -114,7 +125,7 @@
       <!-- Filter Stats & Clear Button (Igual à tela de Grades) -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-gray-500 pt-3 border-t border-gray-100">
         <div>
-          Exibindo <b class="text-gray-900">{{ filteredFuncionarios.length }}</b> de <b class="text-gray-900">{{ funcionarios.length }}</b> colaboradores
+          Exibindo <b class="text-gray-900">{{ filteredFuncionarios.length }}</b> de <b class="text-gray-900">{{ scopedFuncionarios.length }}</b> colaboradores
         </div>
         <button 
           v-if="hasActiveFilters" 
@@ -248,11 +259,12 @@
                 <button 
                   @click="openModal(item)" 
                   class="text-paper-primary hover:text-paper-primary-hover p-1.5 rounded-full hover:bg-paper-primary/10 transition-colors inline-flex cursor-pointer" 
-                  title="Editar colaborador, lotações ou férias"
+                  :title="canManageCollaboratorMaster ? 'Editar colaborador, lotações ou férias' : 'Alocar em posto de serviço / Visualizar dados'"
                 >
                   <PencilSquareIcon class="h-5 w-5" />
                 </button>
                 <button 
+                  v-if="canManageCollaboratorMaster"
                   @click="deleteFuncionario(item.id)" 
                   class="text-paper-danger hover:text-paper-danger-hover p-1.5 rounded-full hover:bg-paper-danger/10 transition-colors inline-flex cursor-pointer" 
                   title="Excluir colaborador"
@@ -273,10 +285,15 @@
         <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/70 shrink-0">
           <div>
             <h3 class="text-lg font-semibold text-gray-800">
-              {{ isEditing ? `Editar: ${form.nome || 'Colaborador'}` : 'Novo Colaborador' }}
+              {{ isEditing ? `${canManageCollaboratorMaster ? 'Editar' : 'Alocação'}: ${form.nome || 'Colaborador'}` : 'Novo Colaborador' }}
             </h3>
             <p class="text-xs text-gray-500 mt-0.5">
-              {{ isEditing ? 'Atualize os dados cadastrais, lotações e períodos de férias' : 'Preencha os dados cadastrais iniciais' }}
+              {{ isEditing
+                ? (canManageCollaboratorMaster
+                    ? 'Atualize os dados cadastrais, lotações e períodos de férias'
+                    : 'Aloque este profissional da sua unidade aos respectivos postos de serviço (da sua ou de outra unidade)')
+                : 'Preencha os dados cadastrais iniciais'
+              }}
             </p>
           </div>
           <button @click="closeModal" class="text-gray-400 hover:text-gray-600 transition-colors p-1.5 rounded-lg hover:bg-gray-200/60 cursor-pointer">
@@ -333,16 +350,29 @@
           </div>
 
           <!-- TAB 1: DADOS GERAIS -->
-          <div v-show="currentModalTab === 'geral'">
+          <div v-show="currentModalTab === 'geral'" class="space-y-4">
+            <div 
+              v-if="!canManageCollaboratorMaster" 
+              class="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-2.5 shadow-xs"
+            >
+              <LockClosedIcon class="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <p class="font-bold text-amber-950">Dados Cadastrais (Modo Somente Leitura)</p>
+                <p class="mt-0.5 text-amber-800">
+                  Apenas usuários com perfil <b>DIVGP / Administrador</b> podem alterar os dados cadastrais de colaboradores. Para alocar este profissional em um posto de serviço, utilize a aba <b>Histórico de Lotações</b>.
+                </p>
+              </div>
+            </div>
+
             <form id="funcionarioForm" @submit.prevent="saveFuncionario" class="space-y-4">
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <fieldset :disabled="!canManageCollaboratorMaster" class="grid grid-cols-1 sm:grid-cols-2 gap-4 disabled:opacity-80">
                 <div>
                   <label class="block text-sm font-medium text-gray-700 mb-1">Matrícula (SIAPE / EBSERH) *</label>
                   <input 
                     v-model="form.matricula" 
                     type="text" 
                     required 
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm disabled:bg-gray-100"
                     placeholder="Ex: 1234567"
                   />
                 </div>
@@ -353,7 +383,7 @@
                     v-model="form.nome" 
                     type="text" 
                     required 
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm disabled:bg-gray-100"
                     placeholder="Nome do colaborador"
                   />
                 </div>
@@ -362,7 +392,7 @@
                   <label class="block text-sm font-medium text-gray-700 mb-1 flex items-center justify-between">
                     <span>Login de Rede (AD / EBSERH)</span>
                     <button
-                      v-if="form.nome"
+                      v-if="form.nome && canManageCollaboratorMaster"
                       type="button"
                       @click="form.login_rede = getSuggestedLoginRede(form.nome)"
                       class="text-[11px] text-paper-primary hover:underline font-semibold cursor-pointer"
@@ -376,7 +406,7 @@
                     <input 
                       v-model="form.login_rede" 
                       type="text" 
-                      class="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm font-mono lowercase"
+                      class="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm font-mono lowercase disabled:bg-gray-100"
                       placeholder="Ex: nome.sobrenome"
                     />
                   </div>
@@ -387,7 +417,7 @@
                   <select 
                     v-model="form.cargo_id" 
                     required 
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm bg-white"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm bg-white disabled:bg-gray-100"
                   >
                     <option value="" disabled>Selecione um Cargo...</option>
                     <option v-for="c in sortedCargos" :key="c.id" :value="c.id">
@@ -401,7 +431,7 @@
                   <select 
                     v-model.number="form.carga_horaria" 
                     required 
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm bg-white"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm bg-white disabled:bg-gray-100"
                   >
                     <option :value="20">20 horas semanais</option>
                     <option :value="24">24 horas semanais</option>
@@ -415,7 +445,7 @@
                   <label class="block text-sm font-medium text-gray-700 mb-1">Vínculo Empregatício</label>
                   <select 
                     v-model="form.vinculo_id" 
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm bg-white"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm bg-white disabled:bg-gray-100"
                   >
                     <option :value="null">Nenhum / Selecione...</option>
                     <option v-for="v in sortedVinculos" :key="v.id" :value="v.id">
@@ -429,7 +459,7 @@
                   <select 
                     v-model="form.escala_id" 
                     required 
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm bg-white"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm bg-white disabled:bg-gray-100"
                   >
                     <option value="" disabled>Selecione uma Escala...</option>
                     <option v-for="e in sortedEscalas" :key="e.id" :value="e.id">
@@ -437,7 +467,7 @@
                     </option>
                   </select>
                 </div>
-              </div>
+              </fieldset>
             </form>
           </div>
 
@@ -450,8 +480,16 @@
             </div>
 
             <div v-else class="space-y-4">
+              <!-- Aviso informativo para Chefe de Unidade sobre alocação em postos de qualquer unidade -->
+              <div v-if="isUorgScopedManager" class="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-start gap-2">
+                <CheckCircleIcon class="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
+                <span>
+                  Você pode alocar este profissional da sua unidade em qualquer <b>Posto de Serviço</b>, inclusive pertencente a <b>outra unidade organizacional</b>.
+                </span>
+              </div>
+
               <!-- Banner de Sugestão para Fechar Lotação Anterior em Aberto -->
-              <div v-if="currentOpenLotacao" class="bg-amber-50/90 border border-amber-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
+              <div v-if="currentOpenLotacao && canCloseOrRemoveLotacao(currentOpenLotacao)" class="bg-amber-50/90 border border-amber-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
                 <div class="flex items-start sm:items-center gap-2">
                   <LockClosedIcon class="h-4 w-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
                   <div>
@@ -470,10 +508,10 @@
               </div>
 
               <!-- Form Nova Lotação -->
-              <div class="bg-gray-50/80 p-4 rounded-xl border border-gray-200 shadow-sm space-y-3">
+              <div v-if="canManageLotacoes" class="bg-gray-50/80 p-4 rounded-xl border border-gray-200 shadow-sm space-y-3">
                 <h5 class="text-xs font-bold text-gray-600 uppercase flex items-center gap-1.5">
                   <PlusIcon class="h-4 w-4 text-paper-primary" />
-                  <span>Adicionar Nova Lotação</span>
+                  <span>{{ isUorgScopedManager ? 'Alocar em Posto de Serviço' : 'Adicionar Nova Lotação' }}</span>
                 </h5>
                 <form @submit.prevent="saveLotacao" class="space-y-3">
                   <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 items-end">
@@ -491,13 +529,16 @@
                       </select>
                     </div>
                     <div>
-                      <label class="block text-xs font-semibold text-gray-600 mb-1">Posto de Serviço</label>
+                      <label class="block text-xs font-semibold text-gray-600 mb-1">
+                        Posto de Serviço <span v-if="isUorgScopedManager">*</span>
+                      </label>
                       <select 
                         v-model="lotacaoForm.posto_id" 
                         @change="onPostoSelectChange"
+                        :required="isUorgScopedManager"
                         class="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs sm:text-sm focus:ring-2 focus:ring-paper-primary bg-white"
                       >
-                        <option value="">(Opcional) Selecione...</option>
+                        <option value="">{{ isUorgScopedManager ? 'Selecione o Posto...' : '(Opcional) Selecione...' }}</option>
                         <option v-for="p in modalFilteredPostos" :key="p.id" :value="p.id">
                           {{ p.nome }} {{ !lotacaoForm.unidade_id && p.uorg ? `(${p.uorg.nome})` : '' }}
                         </option>
@@ -522,8 +563,8 @@
                     </div>
                   </div>
 
-                  <!-- Checkbox para encerrar lotação anterior no mesmo envio se houver uma aberta -->
-                  <div v-if="currentOpenLotacao" class="pt-2 border-t border-gray-200/60 flex items-center gap-2 text-xs text-gray-700">
+                  <!-- Checkbox para encerrar lotação anterior no mesmo envio se houver uma aberta e permitido -->
+                  <div v-if="currentOpenLotacao && canAutoClosePrevious" class="pt-2 border-t border-gray-200/60 flex items-center gap-2 text-xs text-gray-700">
                     <input 
                       id="autoClosePrevious" 
                       type="checkbox" 
@@ -533,6 +574,9 @@
                     <label for="autoClosePrevious" class="cursor-pointer">
                       Encerrar automaticamente a lotação anterior (<b class="font-medium text-gray-900">{{ currentOpenLotacao.uorg?.nome || currentOpenLotacao.unidade?.nome }}</b>) no dia anterior ao início desta nova lotação
                     </label>
+                  </div>
+                  <div v-else-if="isUorgScopedManager && currentOpenLotacao && lotacaoForm.unidade_id && !canAutoClosePrevious" class="pt-2 border-t border-gray-200/60 text-xs text-blue-700">
+                    Como o posto selecionado pertence a outra unidade, a lotação ativa na sua unidade de origem será preservada.
                   </div>
 
                   <!-- Linha abaixo com o botão Salvar -->
@@ -579,35 +623,45 @@
                         </span>
                       </td>
                       <td class="px-4 py-2.5 text-center space-x-1 whitespace-nowrap">
-                        <!-- Botão Fechar / Encerrar Lotação -->
-                        <button 
-                          v-if="!lot.data_fim"
-                          type="button"
-                          @click="openCloseLotacaoModal(lot)" 
-                          class="inline-flex items-center gap-1 text-amber-600 hover:text-amber-800 hover:bg-amber-50 px-2 py-1 rounded text-xs font-medium transition-colors cursor-pointer"
-                          title="Fechar / Informar data de encerramento desta lotação"
-                        >
-                          <LockClosedIcon class="h-3.5 w-3.5" />
-                          <span>Fechar</span>
-                        </button>
-                        <button 
-                          v-else
-                          type="button"
-                          @click="openCloseLotacaoModal(lot)" 
-                          class="inline-flex items-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 p-1 rounded transition-colors cursor-pointer"
-                          title="Alterar data fim desta lotação"
-                        >
-                          <PencilSquareIcon class="h-3.5 w-3.5" />
-                        </button>
+                        <template v-if="canManageLotacoes && canCloseOrRemoveLotacao(lot)">
+                          <!-- Botão Fechar / Encerrar Lotação -->
+                          <button 
+                            v-if="!lot.data_fim"
+                            type="button"
+                            @click="openCloseLotacaoModal(lot)" 
+                            class="inline-flex items-center gap-1 text-amber-600 hover:text-amber-800 hover:bg-amber-50 px-2 py-1 rounded text-xs font-medium transition-colors cursor-pointer"
+                            title="Fechar / Informar data de encerramento desta lotação"
+                          >
+                            <LockClosedIcon class="h-3.5 w-3.5" />
+                            <span>Fechar</span>
+                          </button>
+                          <button 
+                            v-else
+                            type="button"
+                            @click="openCloseLotacaoModal(lot)" 
+                            class="inline-flex items-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 p-1 rounded transition-colors cursor-pointer"
+                            title="Alterar data fim desta lotação"
+                          >
+                            <PencilSquareIcon class="h-3.5 w-3.5" />
+                          </button>
 
-                        <button 
-                          type="button"
-                          @click="removeLotacao(lot.id)" 
-                          class="text-red-500 hover:text-red-700 p-1 rounded hover:bg-red-50 transition-colors cursor-pointer"
-                          title="Remover Lotação"
+                          <button 
+                            type="button"
+                            @click="removeLotacao(lot.id)" 
+                            class="text-red-500 hover:text-red-700 p-1 rounded hover:bg-red-50 transition-colors cursor-pointer"
+                            title="Remover Lotação"
+                          >
+                            <TrashIcon class="h-4 w-4" />
+                          </button>
+                        </template>
+                        <span
+                          v-else-if="isUorgScopedManager && !lot.data_fim"
+                          class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-gray-100 text-gray-500 text-[10px] font-medium"
+                          title="Lotação ativa na unidade de origem (apenas a DIVGP pode desvincular da unidade)"
                         >
-                          <TrashIcon class="h-4 w-4" />
-                        </button>
+                          <LockClosedIcon class="h-3 w-3" />
+                          Origem
+                        </span>
                       </td>
                     </tr>
                   </tbody>
@@ -747,10 +801,10 @@
               @click="closeModal" 
               class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors cursor-pointer"
             >
-              {{ isEditing && currentModalTab !== 'geral' ? 'Fechar' : 'Cancelar' }}
+              {{ (isEditing && currentModalTab !== 'geral') || !canManageCollaboratorMaster ? 'Fechar' : 'Cancelar' }}
             </button>
             <button 
-              v-if="currentModalTab === 'geral'"
+              v-if="currentModalTab === 'geral' && canManageCollaboratorMaster"
               type="submit" 
               form="funcionarioForm" 
               :disabled="saving" 
@@ -854,7 +908,7 @@ import { useSearchFilterState } from '../composables/useSearchFilterState';
 const authStore = useAuthStore();
 const userScope = ref<UserScopeResponse | null>(null);
 
-const canManageFerias = computed(() => {
+const isAdminOrDivgp = computed(() => {
   return Boolean(
     authStore.isDivgp ||
     authStore.isAdmin ||
@@ -863,6 +917,21 @@ const canManageFerias = computed(() => {
     userScope.value?.nivel === 'DIGP_ADMIN'
   );
 });
+
+const canManageFerias = computed(() => isAdminOrDivgp.value);
+
+const allowedUorgIds = computed<number[]>(() => {
+  if (isAdminOrDivgp.value) return [];
+  return (userScope.value?.uorg_ids || []).map((id: any) => Number(id));
+});
+
+const isUorgScopedManager = computed(() => {
+  const nivel = (userScope.value?.nivel || '').toUpperCase();
+  return !isAdminOrDivgp.value && ['UORG', 'UNIDADE', 'SETOR'].includes(nivel) && allowedUorgIds.value.length > 0;
+});
+
+const canManageCollaboratorMaster = computed(() => isAdminOrDivgp.value);
+const canManageLotacoes = computed(() => isAdminOrDivgp.value || isUorgScopedManager.value);
 
 // Reference lists
 const funcionarios = ref<any[]>([]);
@@ -980,7 +1049,7 @@ const getSortIcon = (column: SortableFuncionarioColumn) => {
   return sortDirection.value === 'asc' ? '▲' : '▼';
 };
 
-// Safe alphabetical sorting for UORGs
+// Safe alphabetical sorting for UORGs (todas as unidades - usado no modal de alocação em postos de qualquer unidade)
 const sortedUnidades = computed(() => {
   if (!Array.isArray(unidades.value)) return [];
   return [...unidades.value].sort((a, b) => {
@@ -988,6 +1057,12 @@ const sortedUnidades = computed(() => {
     const nomeB = b?.nome || '';
     return nomeA.localeCompare(nomeB, 'pt-BR', { sensitivity: 'base' });
   });
+});
+
+// UORGs disponíveis no filtro principal da tela (para Chefe de Unidade, restringe às suas unidades)
+const filterUnidadesOptions = computed(() => {
+  if (!isUorgScopedManager.value) return sortedUnidades.value;
+  return sortedUnidades.value.filter(u => allowedUorgIds.value.includes(Number(u.id)));
 });
 
 // Safe alphabetical sorting for Cargos
@@ -1101,7 +1176,7 @@ const onFilterPostoChange = () => {
     const foundPosto = postos.value.find(p => p.id === targetPostoId);
     if (foundPosto) {
       const parentUorgId = foundPosto.uorg_id || foundPosto.unidade_id;
-      if (parentUorgId) {
+      if (parentUorgId && (!isUorgScopedManager.value || allowedUorgIds.value.includes(Number(parentUorgId)))) {
         selectedLotacaoUorg.value = parentUorgId;
       }
     }
@@ -1157,6 +1232,48 @@ const isLotacaoAberta = (l: any) => {
   return !l.data_fim || String(l.data_fim).trim() === '';
 };
 
+const isFuncionarioInAllowedUorgs = (f: any): boolean => {
+  if (isAdminOrDivgp.value) return true;
+  if (!isUorgScopedManager.value) return false;
+  const lotacoesAbertas = (f?.lotacoes || []).filter(isLotacaoAberta);
+  return lotacoesAbertas.some((l: any) =>
+    allowedUorgIds.value.includes(Number(l.uorg_id || l.unidade_id || 0))
+  );
+};
+
+// Base de colaboradores visíveis conforme escopo do perfil logado
+const scopedFuncionarios = computed(() => {
+  if (!Array.isArray(funcionarios.value)) return [];
+  if (isAdminOrDivgp.value) return funcionarios.value;
+  if (isUorgScopedManager.value) {
+    return funcionarios.value.filter(isFuncionarioInAllowedUorgs);
+  }
+  return funcionarios.value;
+});
+
+const canCloseOrRemoveLotacao = (lot: any): boolean => {
+  if (isAdminOrDivgp.value) return true;
+  if (!isUorgScopedManager.value || !lot) return false;
+  const lotId = Number(lot.id);
+  const outrasAtivasNaUnidade = (form.lotacoes || []).filter((l: any) =>
+    Number(l.id) !== lotId &&
+    isLotacaoAberta(l) &&
+    allowedUorgIds.value.includes(Number(l.uorg_id || l.unidade_id || 0))
+  );
+  return outrasAtivasNaUnidade.length > 0;
+};
+
+const canAutoClosePrevious = computed(() => {
+  if (!currentOpenLotacao.value) return false;
+  if (isAdminOrDivgp.value) return true;
+  if (!isUorgScopedManager.value) return false;
+  const targetUorgId = Number(lotacaoForm.unidade_id || 0);
+  if (targetUorgId && allowedUorgIds.value.includes(targetUorgId)) {
+    return true;
+  }
+  return canCloseOrRemoveLotacao(currentOpenLotacao.value);
+});
+
 const formatLotacaoText = (lot: any) => {
   const uorgObj = lot.uorg || lot.unidade;
   if (!uorgObj) return '';
@@ -1188,9 +1305,9 @@ const getCurrentLotacao = (funcionario: any) => {
 
 // Filtered and Sorted Funcionários list
 const filteredFuncionarios = computed(() => {
-  if (!Array.isArray(funcionarios.value)) return [];
+  if (!Array.isArray(scopedFuncionarios.value)) return [];
 
-  const filtered = funcionarios.value.filter(f => {
+  const filtered = scopedFuncionarios.value.filter(f => {
     if (!f) return false;
 
     // Lotações do colaborador com data final em aberto
@@ -1341,6 +1458,16 @@ const fetchData = async () => {
 
     if (resScope.status === 'fulfilled' && resScope.value) {
       userScope.value = resScope.value;
+      if (isUorgScopedManager.value) {
+        if (selectedLotacaoUorg.value === 'SEM_LOTACAO') {
+          selectedLotacaoUorg.value = 'TODOS';
+        } else if (
+          selectedLotacaoUorg.value !== 'TODOS' &&
+          !allowedUorgIds.value.includes(Number(selectedLotacaoUorg.value))
+        ) {
+          selectedLotacaoUorg.value = 'TODOS';
+        }
+      }
     }
 
     if (resFunc.status === 'fulfilled') {
@@ -1372,8 +1499,10 @@ const switchTab = (tabId: 'geral' | 'lotacoes' | 'ferias') => {
 };
 
 const openModal = (item: any = null) => {
+  if (!item && !canManageCollaboratorMaster.value) return;
+
   isEditing.value = !!item;
-  currentModalTab.value = 'geral';
+  currentModalTab.value = (!item || canManageCollaboratorMaster.value) ? 'geral' : 'lotacoes';
   modalError.value = '';
   modalSuccess.value = '';
 
@@ -1405,6 +1534,7 @@ const openModal = (item: any = null) => {
   lotacaoForm.posto_id = '';
   lotacaoForm.data_inicio = '2025-01-01';
   lotacaoForm.data_fim = '';
+  lotacaoForm.autoClosePrevious = isAdminOrDivgp.value;
 
   editingFeriasId.value = null;
   feriasForm.data_inicio = '';
@@ -1422,6 +1552,10 @@ const closeModal = () => {
 
 // Save Funcionario (Create / Update)
 const saveFuncionario = async () => {
+  if (!canManageCollaboratorMaster.value) {
+    modalError.value = 'Apenas usuários com perfil DIVGP ou Administrador podem cadastrar ou alterar dados cadastrais de colaboradores.';
+    return;
+  }
   saving.value = true;
   modalError.value = '';
   modalSuccess.value = '';
@@ -1581,12 +1715,20 @@ const submitCloseLotacao = async () => {
 
 // Save Lotação (com opção de fechar a anterior)
 const saveLotacao = async () => {
+  if (!canManageLotacoes.value) {
+    modalError.value = 'Você não possui permissão para gerenciar lotações.';
+    return;
+  }
   if (!form.id) {
     modalError.value = 'Colaborador não identificado.';
     return;
   }
   if (!lotacaoForm.unidade_id) {
     modalError.value = 'A Unidade Organizacional (UORG) é obrigatória para a lotação.';
+    return;
+  }
+  if (isUorgScopedManager.value && !lotacaoForm.posto_id) {
+    modalError.value = 'Selecione um Posto de Serviço para alocar o profissional.';
     return;
   }
   if (!lotacaoForm.data_inicio) {
@@ -1599,22 +1741,12 @@ const saveLotacao = async () => {
   modalSuccess.value = '';
 
   try {
-    // Se o usuário marcou para fechar a anterior automaticamente
-    if (lotacaoForm.autoClosePrevious && currentOpenLotacao.value) {
-      const openLot = currentOpenLotacao.value;
-      // Calcula o dia anterior à nova data de início
-      const newStartDate = new Date(lotacaoForm.data_inicio);
-      const prevDate = new Date(newStartDate);
-      prevDate.setDate(prevDate.getDate() - 1);
-      const formattedPrevDate = prevDate.toISOString().split('T')[0];
-
-      // Só encerra se a data de início da nova for posterior à de início da anterior
-      if (formattedPrevDate >= openLot.data_inicio) {
-        await api.put(`/api/funcionarios/${form.id}/lotacoes/${openLot.id}`, {
-          data_fim: formattedPrevDate
-        });
-      }
-    }
+    const previousOpenLot = currentOpenLotacao.value;
+    const shouldAutoClosePrevious = Boolean(
+      lotacaoForm.autoClosePrevious &&
+      canAutoClosePrevious.value &&
+      previousOpenLot
+    );
 
     const payload: any = {
       data_inicio: lotacaoForm.data_inicio,
@@ -1627,7 +1759,22 @@ const saveLotacao = async () => {
       payload.data_fim = lotacaoForm.data_fim;
     }
 
+    // Cria a nova lotação/alocação primeiro para garantir integridade antes de encerrar a anterior
     await api.post(`/api/funcionarios/${form.id}/lotacoes`, payload);
+
+    // Se o usuário marcou para fechar a anterior automaticamente e a operação é permitida
+    if (shouldAutoClosePrevious && previousOpenLot) {
+      const newStartDate = new Date(lotacaoForm.data_inicio);
+      const prevDate = new Date(newStartDate);
+      prevDate.setDate(prevDate.getDate() - 1);
+      const formattedPrevDate = prevDate.toISOString().split('T')[0];
+
+      if (formattedPrevDate >= previousOpenLot.data_inicio) {
+        await api.put(`/api/funcionarios/${form.id}/lotacoes/${previousOpenLot.id}`, {
+          data_fim: formattedPrevDate
+        });
+      }
+    }
 
     // Refresh single funcionario data to update lotacoes table
     const resFunc = await api.get(`/api/funcionarios/${form.id}`);
@@ -1638,9 +1785,11 @@ const saveLotacao = async () => {
     lotacaoForm.posto_id = '';
     lotacaoForm.data_inicio = '2025-01-01';
     lotacaoForm.data_fim = '';
-    lotacaoForm.autoClosePrevious = true;
+    lotacaoForm.autoClosePrevious = isAdminOrDivgp.value;
 
-    modalSuccess.value = 'Lotação vinculada com sucesso!';
+    modalSuccess.value = isUorgScopedManager.value
+      ? 'Profissional alocado no posto de serviço com sucesso!'
+      : 'Lotação vinculada com sucesso!';
     await fetchData();
   } catch (err: any) {
     console.error('Erro ao adicionar lotação:', err);

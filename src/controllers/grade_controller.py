@@ -76,6 +76,7 @@ class GradeController:
     STATUS_AVALIACAO_DIVGP = ("Aguardando_DIVGP", "Em_Analise_DIVGP", "Aprovada")
     STATUS_EXCLUSIVOS_DIVGP = ("Em_Analise_DIVGP", "Aprovada", "Publicada")
     STATUS_DEVOLVIDA = ("Devolvida", "Devolvida_Correcao")
+    STATUS_EDITAVEL_POSTO = ("", "Pendente", "Sem Escala", "Rascunho", "Em_Elaboracao", "Em elaboração")
 
     @staticmethod
     def _garantir_nao_publicada(grade):
@@ -96,6 +97,19 @@ class GradeController:
                     f"Somente a DIVGP pode {acao} ou devolvê-la para ajustes na unidade de origem."
                 )
             )
+
+    @staticmethod
+    def _garantir_permissao_posto(grade, scope: Dict[str, Any], acao: str = "editar esta escala"):
+        if scope and not scope.get("is_admin") and scope.get("nivel") == "POSTO":
+            st = (grade.status or "").strip() if grade else ""
+            if st and st not in GradeController.STATUS_EDITAVEL_POSTO:
+                raise HTTPException(
+                    status_code=403,
+                    detail=(
+                        f"Acesso negado: o perfil de Posto de Serviço só pode {acao} quando a escala está "
+                        f"em 'Em elaboração' ou sem status. Status atual: {st} (somente visualização)."
+                    )
+                )
 
     @staticmethod
     async def _validar_bloqueio_ferias(
@@ -1137,6 +1151,11 @@ class GradeController:
         GradeController._garantir_permissao_status_divgp(
             grade, is_admin, "encaminhar ou alterar o status desta escala"
         )
+        if not scope.get("is_admin") and scope.get("nivel") == "POSTO":
+            raise HTTPException(
+                status_code=403,
+                detail="O perfil de Posto de Serviço só pode encaminhar escalas por meio do envio em lote ('Enviar Lote p/ Revisão') para o Chefe de Unidade."
+            )
 
         GradeController._exigir_carga_horaria_informada(grade)
         status_ant = grade.status
@@ -1237,6 +1256,11 @@ class GradeController:
         elegiveis = resumo.get("prontas_envio_divgp") or resumo["prontas_envio"]
         grade_ids_filtro: Optional[List[int]] = None
         modo_posto_informativo = bool(resumo.get("modo_posto_informativo"))
+        if modo_posto_informativo:
+            elegiveis = [
+                p for p in elegiveis
+                if (p.get("status") or "").strip() in GradeController.STATUS_EDITAVEL_POSTO
+            ]
         sem_ch_informada_list = [
             p for p in (resumo.get("pendencias_impeditivas") or [])
             if p.get("tipo") == "CARGA_HORARIA_NAO_INFORMADA"
@@ -1426,6 +1450,11 @@ class GradeController:
         GradeController._garantir_permissao_status_divgp(
             grade, is_admin, "encaminhar ou alterar o status desta escala"
         )
+        if not scope.get("is_admin") and scope.get("nivel") == "POSTO":
+            raise HTTPException(
+                status_code=403,
+                detail="O perfil de Posto de Serviço só pode encaminhar escalas por meio do envio em lote ('Enviar Lote p/ Revisão') para o Chefe de Unidade."
+            )
 
         is_top = await GerenciaProvider.is_top_level_manager(session, username, grade.uorg_id, user_groups)
         if not is_top and not is_admin:
@@ -2227,7 +2256,7 @@ class GradeController:
             )
         data["carga_horaria_informada"] = ch_informada_val
 
-        await GradeController._validar_escopo_usuario(
+        scope = await GradeController._validar_escopo_usuario(
             session=session,
             username=username,
             user_groups=user_groups,
@@ -2265,10 +2294,14 @@ class GradeController:
             GradeController._garantir_permissao_status_divgp(
                 existente, is_admin, "editar ou alterar o status desta escala"
             )
+            GradeController._garantir_permissao_posto(existente, scope, "editar esta escala")
             if existente.status in GradeController.STATUS_DEVOLVIDA and not is_admin:
                 req_st = (data.get("status") or "").strip()
                 if not req_st or req_st in GradeController.STATUS_DEVOLVIDA:
                     data["status"] = "Rascunho"
+
+        if not scope.get("is_admin") and scope.get("nivel") == "POSTO":
+            data["status"] = "Rascunho"
 
         if not is_admin and data.get("status") in GradeController.STATUS_EXCLUSIVOS_DIVGP:
             raise HTTPException(
@@ -2322,7 +2355,7 @@ class GradeController:
 
         target_uorg_check = int(data.get("unidade_id") or grade.uorg_id)
         target_posto_check = data.get("posto_id") if "posto_id" in data else grade.posto_id
-        await GradeController._validar_escopo_usuario(
+        scope = await GradeController._validar_escopo_usuario(
             session=session,
             username=username,
             user_groups=user_groups,
@@ -2345,6 +2378,10 @@ class GradeController:
         GradeController._garantir_permissao_status_divgp(
             grade, is_admin, "editar ou alterar o status desta escala"
         )
+        GradeController._garantir_permissao_posto(grade, scope, "editar esta escala")
+
+        if not scope.get("is_admin") and scope.get("nivel") == "POSTO":
+            data["status"] = "Rascunho"
 
         if not is_admin and data.get("status") in GradeController.STATUS_EXCLUSIVOS_DIVGP:
             raise HTTPException(
@@ -2466,7 +2503,7 @@ class GradeController:
         if not grade:
             raise HTTPException(status_code=404, detail="Grade não encontrada.")
 
-        await GradeController._validar_escopo_usuario(
+        scope = await GradeController._validar_escopo_usuario(
             session=session,
             username=username,
             user_groups=user_groups,
@@ -2479,6 +2516,7 @@ class GradeController:
         GradeController._garantir_permissao_status_divgp(
             grade, is_admin, "excluir esta escala"
         )
+        GradeController._garantir_permissao_posto(grade, scope, "excluir esta escala")
 
         sucesso = await GradeProvider.delete(session, id)
         if not sucesso:
@@ -2510,7 +2548,7 @@ class GradeController:
                 detail="Dados de origem (Unidade, Mês, Ano) são obrigatórios."
             )
 
-        await GradeController._validar_escopo_usuario(
+        scope = await GradeController._validar_escopo_usuario(
             session=session,
             username=username,
             user_groups=user_groups,
@@ -2540,6 +2578,9 @@ class GradeController:
             if t_existente:
                 GradeController._garantir_permissao_status_divgp(
                     t_existente, is_admin, "sobrescrever ou alterar esta escala"
+                )
+                GradeController._garantir_permissao_posto(
+                    t_existente, scope, "sobrescrever esta escala"
                 )
 
         try:

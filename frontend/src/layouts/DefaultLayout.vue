@@ -62,12 +62,12 @@
           <span>Vínculos</span>
         </router-link>
 
-        <router-link to="/organizacao" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
+        <router-link v-if="authStore.canAccessOrganizacaoEColaboradores" to="/organizacao" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
           <BuildingOfficeIcon class="h-6 w-6" />
           <span>Unidades Organizacionais</span>
         </router-link>
 
-        <router-link to="/funcionarios" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
+        <router-link v-if="authStore.canAccessOrganizacaoEColaboradores" to="/funcionarios" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
           <UserGroupIcon class="h-6 w-6" />
           <span>Colaboradores</span>
         </router-link>

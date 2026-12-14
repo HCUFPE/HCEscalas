@@ -246,6 +246,12 @@
               <th class="px-2.5 py-2.5 text-center border-r border-gray-200 min-w-[95px]">
                 CH Mensal
               </th>
+              <th class="px-2.5 py-2.5 text-left border-r border-gray-200 min-w-[180px]">
+                Elaborado por
+              </th>
+              <th class="px-2.5 py-2.5 text-left border-r border-gray-200 min-w-[180px]">
+                Revisado por
+              </th>
               <th class="px-2.5 py-2.5 text-center min-w-[130px]">
                 Publicação
               </th>
@@ -321,6 +327,32 @@
               <!-- Carga Horária -->
               <td class="px-2 py-2 text-center border-r border-gray-200 font-mono font-bold text-[11px] text-gray-800 whitespace-nowrap">
                 {{ row.total_horas_escaladas || 0 }}h
+              </td>
+
+              <!-- Elaborador (Último Chefe de Posto: Nome e Login) -->
+              <td class="px-2.5 py-2 border-r border-gray-200 align-middle">
+                <template v-if="row.elaborador_posto_login || row.elaborador_posto_nome">
+                  <div v-if="row.elaborador_posto_nome" class="font-semibold text-gray-900 text-[10.5px] leading-tight">
+                    {{ row.elaborador_posto_nome }}
+                  </div>
+                  <div v-if="row.elaborador_posto_login" class="font-mono text-[10px] text-paper-primary mt-0.5">
+                    {{ row.elaborador_posto_login }}
+                  </div>
+                </template>
+                <span v-else class="text-gray-400 text-[10px] italic">-</span>
+              </td>
+
+              <!-- Último Chefe de Unidade (Nome e Login) -->
+              <td class="px-2.5 py-2 border-r border-gray-200 align-middle">
+                <template v-if="row.chefe_unidade_login || row.chefe_unidade_nome">
+                  <div v-if="row.chefe_unidade_nome" class="font-semibold text-gray-900 text-[10.5px] leading-tight">
+                    {{ row.chefe_unidade_nome }}
+                  </div>
+                  <div v-if="row.chefe_unidade_login" class="font-mono text-[10px] text-indigo-700 mt-0.5">
+                    {{ row.chefe_unidade_login }}
+                  </div>
+                </template>
+                <span v-else class="text-gray-400 text-[10px] italic">-</span>
               </td>
 
               <!-- Dados da Publicação Oficial -->
@@ -593,6 +625,26 @@ const gerarDocumentoImpressaoPdf = (autoPrint: boolean = true) => {
     headersDiasHtml += `<th style="background:${wk ? '#e2e8f0' : '#f8fafc'}; padding:3px 2px; text-align:center; font-size:9px; border:1px solid #cbd5e1;">${d}<br/><span style="font-weight:normal; font-size:8px;">${getDiaSemanaSigla(d)}</span></th>`;
   }
 
+  const escapeHtml = (value?: string | null): string => {
+    if (!value) return '';
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  const formatResponsavelPdfHtml = (nome?: string | null, login?: string | null): string => {
+    const nomeEsc = escapeHtml(nome);
+    const loginEsc = escapeHtml(login);
+    if (!nomeEsc && !loginEsc) return '<span style="color:#94a3b8;">-</span>';
+    if (nomeEsc && loginEsc) {
+      return `<b>${nomeEsc}</b><br/><span style="font-size:8px; color:#475569; font-family:monospace;">${loginEsc}</span>`;
+    }
+    return `<b>${nomeEsc || loginEsc}</b>`;
+  };
+
   let rowsHtml = '';
   escalasPublicadas.value.forEach(row => {
     let diasCells = '';
@@ -600,18 +652,24 @@ const gerarDocumentoImpressaoPdf = (autoPrint: boolean = true) => {
       const wk = isWeekend(d.dia);
       const val = d.sigla || (d.is_ferias ? 'FE' : (d.is_feriado ? 'FR' : '-'));
       const bg = d.is_ferias ? '#ffe4e6' : (wk ? '#f1f5f9' : '#ffffff');
-      diasCells += `<td style="background:${bg}; padding:3px 1px; text-align:center; font-size:9px; font-weight:bold; border:1px solid #cbd5e1;">${val}</td>`;
+      diasCells += `<td style="background:${bg}; padding:3px 1px; text-align:center; font-size:8.5px; font-weight:bold; border:1px solid #cbd5e1;">${escapeHtml(val)}</td>`;
     });
 
     rowsHtml += `
       <tr>
-        <td style="padding:4px 6px; font-size:9.5px; border:1px solid #cbd5e1; white-space:nowrap;">
-          <b>${row.matricula} - ${row.nome}</b><br/>
-          <span style="font-size:8.5px; color:#475569;">${row.cargo} · ${row.unidade_nome}${row.posto_nome ? ' (' + row.posto_nome + ')' : ''}</span>
+        <td style="padding:3px 5px; font-size:9px; border:1px solid #cbd5e1; white-space:nowrap;">
+          <b>${escapeHtml(row.matricula)} - ${escapeHtml(row.nome)}</b><br/>
+          <span style="font-size:8px; color:#475569;">${escapeHtml(row.cargo)} · ${escapeHtml(row.unidade_nome)}${row.posto_nome ? ' (' + escapeHtml(row.posto_nome) + ')' : ''}</span>
         </td>
         ${diasCells}
-        <td style="padding:4px; text-align:center; font-size:9.5px; font-weight:bold; border:1px solid #cbd5e1; white-space:nowrap;">
+        <td style="padding:3px; text-align:center; font-size:9px; font-weight:bold; border:1px solid #cbd5e1; white-space:nowrap;">
           ${row.total_horas_escaladas || 0}h
+        </td>
+        <td style="padding:3px 5px; font-size:8.5px; line-height:1.2; border:1px solid #cbd5e1;">
+          ${formatResponsavelPdfHtml(row.elaborador_posto_nome, row.elaborador_posto_login)}
+        </td>
+        <td style="padding:3px 5px; font-size:8.5px; line-height:1.2; border:1px solid #cbd5e1;">
+          ${formatResponsavelPdfHtml(row.chefe_unidade_nome, row.chefe_unidade_login)}
         </td>
       </tr>
     `;
@@ -660,7 +718,9 @@ const gerarDocumentoImpressaoPdf = (autoPrint: boolean = true) => {
           <tr>
             <th style="background:#f8fafc; padding:4px 6px; text-align:left; font-size:9.5px; border:1px solid #cbd5e1;">Profissional (SIAPE · Nome · Cargo · Lotação)</th>
             ${headersDiasHtml}
-            <th style="background:#f8fafc; padding:4px; text-align:center; font-size:9.5px; border:1px solid #cbd5e1;">CH</th>
+            <th style="background:#f8fafc; padding:4px; text-align:center; font-size:9px; border:1px solid #cbd5e1;">CH</th>
+            <th style="background:#f8fafc; padding:4px 5px; text-align:left; font-size:9px; border:1px solid #cbd5e1;">Elaborado por</th>
+            <th style="background:#f8fafc; padding:4px 5px; text-align:left; font-size:9px; border:1px solid #cbd5e1;">Revisado por</th>
           </tr>
         </thead>
         <tbody>

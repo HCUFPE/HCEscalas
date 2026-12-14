@@ -82,12 +82,14 @@ const routes = [
   {
     path: '/organizacao',
     name: 'Organizacao',
-    component: () => import('../views/Organizacao.vue')
+    component: () => import('../views/Organizacao.vue'),
+    meta: { requiresAuth: true, denyPosto: true },
   },
   {
     path: '/funcionarios',
     name: 'Funcionarios',
-    component: Funcionarios
+    component: Funcionarios,
+    meta: { requiresAuth: true, denyPosto: true },
   },
   {
     path: '/feriados',
@@ -163,6 +165,16 @@ router.beforeEach(async (to, _from, next: NavigationGuardNext) => {
       await authStore.fetchUser();
     }
     if (!authStore.isDivgp) {
+      return next({ name: 'Home' });
+    }
+  }
+
+  // Se a rota for bloqueada para Chefe/Supervisor de Posto de Serviço (Unidades Organizacionais e Colaboradores)
+  if (to.meta.denyPosto) {
+    if (!authStore.user && authStore.accessToken) {
+      await authStore.fetchUser();
+    }
+    if (authStore.isPostoOnly) {
       return next({ name: 'Home' });
     }
   }

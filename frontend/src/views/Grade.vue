@@ -413,15 +413,29 @@
             <span>Enviar Lote p/ Revisão</span>
           </button>
 
-          <!-- Ação em lote 2: Encaminhar Lote à DIVGP (Chefia da Unidade ou Admin — obedece aos filtros ativos) -->
+          <!-- Ação em lote 2: Encaminhar Lote à DIVGP (Chefia da Unidade ou Admin do Sistema — oculto para perfil DIVGP) -->
           <button 
-            v-if="matrixData.length > 0 && ((selectedUnidadeId && isTopLevelForSelectedUnit) || authStore.isAdmin)"
+            v-if="!isDivgpOnlyProfile && matrixData.length > 0 && ((selectedUnidadeId && isTopLevelForSelectedUnit) || authStore.isAdmin)"
             @click="enviarLoteDivgpUnidade" 
             class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
             title="Encaminhar à DIVGP o lote filtrado na consulta atual (Status: Aguardando DIVGP)."
           >
             <ArrowUpCircleIcon class="h-4 w-4" />
             <span>Encaminhar Lote à DIVGP</span>
+          </button>
+
+          <!-- Ação em lote DIVGP: Devolver Lote para Unidade Revisar (obedece aos filtros ativos) -->
+          <button 
+            v-if="matrixData.length > 0 && authStore.isAdmin"
+            @click="openDevolverLoteModal" 
+            class="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+            title="Devolver à unidade de origem para revisão as escalas filtradas em avaliação na DIVGP (Status: Devolvida para correção)."
+          >
+            <ArrowUturnLeftIcon class="h-4 w-4" />
+            <span>Devolver p/ Unidade Revisar</span>
+            <span v-if="gradesElegiveisDevolucaoDivgp.length > 0" class="px-1.5 py-0.2 rounded bg-rose-800/80 text-[10px] font-extrabold">
+              {{ gradesElegiveisDevolucaoDivgp.length }}
+            </span>
           </button>
 
           <!-- Ação em lote 3: Publicar Lote (DIVGP / Admin — obedece aos filtros ativos) -->
@@ -745,9 +759,9 @@
 
               <!-- Actions column -->
               <td class="px-2 py-2 text-center border-gray-200 space-x-1 whitespace-nowrap">
-                <!-- Etapa 1 -> 2: Supervisor envia à chefia da unidade (Aguardando revisão — oculto quando unidade não tem Posto de Serviço ou usuário já é Chefe da Unidade) -->
+                <!-- Etapa 1 -> 2: Envio individual oculto para Supervisor de Posto (POSTO envia exclusivamente via Lote p/ Revisão) -->
                 <button 
-                  v-if="row.grade_id && ['Rascunho', 'Em_Elaboracao', 'Devolvida', 'Devolvida_Correcao'].includes(row.grade_status) && precisaEnviarParaRevisao" 
+                  v-if="row.grade_id && ['Rascunho', 'Em_Elaboracao', 'Devolvida', 'Devolvida_Correcao'].includes(row.grade_status) && precisaEnviarParaRevisao && !isPostoScopedManager" 
                   @click="enviarSuperiorSingleGrade(row.grade_id)" 
                   class="p-1 text-blue-600 hover:bg-blue-50 rounded transition-colors inline-flex cursor-pointer"
                   title="Enviar para Revisão (Enviada à chefia da unidade — Status: Aguardando revisão)"
@@ -757,7 +771,7 @@
 
                 <!-- Etapa 2 -> 3: Chefia da unidade inicia revisão (Em revisão) -->
                 <button 
-                  v-if="row.grade_id && ['Enviada_Superior', 'Enviada', 'Aguardando_Revisao'].includes(row.grade_status) && (isTopLevelForSelectedUnit || authStore.isAdmin)" 
+                  v-if="row.grade_id && ['Enviada_Superior', 'Enviada', 'Aguardando_Revisao'].includes(row.grade_status) && !isDivgpOnlyProfile && (isTopLevelForSelectedUnit || authStore.isAdmin)" 
                   @click="iniciarRevisaoSingleGrade(row.grade_id)" 
                   class="p-1 text-purple-600 hover:bg-purple-50 rounded transition-colors inline-flex cursor-pointer"
                   title="Iniciar Revisão (Chefia da unidade está revisando — Status: Em revisão)"
@@ -767,7 +781,7 @@
 
                 <!-- Etapa 3 -> 4: Chefia da unidade encaminha à DIVGP (Aguardando DIVGP) -->
                 <button 
-                  v-if="row.grade_id && ['Enviada_Superior', 'Enviada', 'Aguardando_Revisao', 'Em_Revisao', 'Rascunho', 'Em_Elaboracao', 'Devolvida', 'Devolvida_Correcao'].includes(row.grade_status) && (isTopLevelForSelectedUnit || authStore.isAdmin)" 
+                  v-if="row.grade_id && ['Enviada_Superior', 'Enviada', 'Aguardando_Revisao', 'Em_Revisao', 'Rascunho', 'Em_Elaboracao', 'Devolvida', 'Devolvida_Correcao'].includes(row.grade_status) && !isDivgpOnlyProfile && (isTopLevelForSelectedUnit || authStore.isAdmin)" 
                   @click="enviarDivgpSingleGrade(row.grade_id)" 
                   class="p-1 text-indigo-600 hover:bg-indigo-50 rounded transition-colors inline-flex cursor-pointer"
                   title="Encaminhar à DIVGP (Lote encaminhado à DIVGP — Status: Aguardando DIVGP)"
@@ -828,12 +842,12 @@
                   <ClockIcon class="h-4 w-4" />
                 </button>
 
-                <!-- Edit / View button (Publicada é definitiva para todos; em avaliação DIVGP é bloqueada para não-DIVGP) -->
+                <!-- Edit / View button (Publicada definitiva; POSTO só edita Em elaboração / sem status; avaliação DIVGP bloqueada para não-DIVGP) -->
                 <button 
-                  v-if="row.grade_status === 'Publicada' || (isRowEmAvaliacaoDivgp(row.grade_status) && !authStore.isAdmin)" 
+                  v-if="isRowBloqueadaParaUsuario(row)" 
                   @click="openEditarGrade(row)" 
                   class="p-1 text-slate-500 hover:bg-slate-100 rounded transition-colors inline-flex cursor-pointer"
-                  :title="row.grade_status === 'Publicada' ? 'Visualizar Escala (Publicada — Definitiva e bloqueada para alteração)' : 'Visualizar Escala (Em avaliação pela DIVGP — somente a DIVGP pode alterar o status)'"
+                  :title="row.grade_status === 'Publicada' ? 'Visualizar Escala (Publicada — Definitiva e bloqueada para alteração)' : (isPostoScopedManager ? 'Visualizar Escala (Posto de Serviço só pode editar escalas Em elaboração ou sem status)' : 'Visualizar Escala (Em avaliação pela DIVGP — somente a DIVGP pode alterar o status)')"
                 >
                   <EyeIcon class="h-4 w-4" />
                 </button>
@@ -846,9 +860,9 @@
                   <PencilSquareIcon class="h-4 w-4" />
                 </button>
 
-                <!-- Delete button (bloqueado se Publicada; em avaliação DIVGP apenas DIVGP) -->
+                <!-- Delete button (bloqueado quando linha é somente visualização para o usuário) -->
                 <button 
-                  v-if="row.grade_id && row.grade_status !== 'Publicada' && (!isRowEmAvaliacaoDivgp(row.grade_status) || authStore.isAdmin)" 
+                  v-if="row.grade_id && !isRowBloqueadaParaUsuario(row)" 
                   @click="deleteGrade(row.grade_id)" 
                   class="p-1 text-paper-danger hover:bg-paper-danger/10 rounded transition-colors inline-flex cursor-pointer"
                   title="Excluir Escala"
@@ -1256,7 +1270,7 @@
             </button>
           </div>
 
-          <!-- Lock Banner if Published (immutable) or in DIVGP evaluation (non-DIVGP) -->
+          <!-- Lock Banner if Published, POSTO read-only status, or in DIVGP evaluation (non-DIVGP) -->
           <div 
             v-if="isGradeBloqueada" 
             class="p-3.5 bg-rose-50 rounded-xl border border-rose-200 text-xs text-rose-900 flex items-start gap-2.5 shadow-xs"
@@ -1264,11 +1278,22 @@
             <LockClosedIcon class="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
             <div>
               <p class="font-bold text-rose-950">
-                {{ isGradePublicada ? 'Escala Publicada (Definitiva — Bloqueada para Alteração):' : 'Escala em Avaliação pela DIVGP (Bloqueada para Alteração):' }}
+                <template v-if="isGradePublicada">
+                  Escala Publicada (Definitiva — Bloqueada para Alteração):
+                </template>
+                <template v-else-if="isPostoScopedManager">
+                  Escala Somente Visualização (Posto de Serviço):
+                </template>
+                <template v-else>
+                  Escala em Avaliação pela DIVGP (Bloqueada para Alteração):
+                </template>
               </p>
               <p class="mt-0.5 text-rose-800">
                 <template v-if="isGradePublicada">
                   Esta escala já foi homologada e publicada para consulta. Escalas publicadas são definitivas e não podem mais ter o status ou os turnos alterados.
+                </template>
+                <template v-else-if="isPostoScopedManager">
+                  O perfil de Posto de Serviço só pode editar escalas no status <b>Em elaboração</b> ou sem status. Esta escala está em <b>{{ getStatusDisplayLabel(editingGradeStatusOriginal) }}</b> e está disponível apenas para visualização.
                 </template>
                 <template v-else>
                   Esta escala já foi encaminhada para avaliação da DIVGP. Somente a DIVGP pode alterar o status dela ou devolvê-la para ajustes na unidade de origem.
@@ -1423,32 +1448,8 @@
             </div>
           </div>
 
-          <!-- Status da Escala e Carga Horária Informada (Comum aos dois modos) -->
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
-            <div class="form-group mb-0 md:col-span-2">
-              <label class="form-label flex items-center justify-between">
-                <span>Status da Escala (Fluxo de Aprovação)</span>
-                <span class="text-[10px] text-emerald-700 font-semibold">Controle de Etapas</span>
-              </label>
-              <select 
-                v-model="criarForm.status" 
-                :disabled="isGradeBloqueada"
-                class="form-control"
-              >
-                <option value="Rascunho">⚪ Em elaboração — Escala sendo preenchida pelo supervisor</option>
-                <option value="Enviada_Superior">🔵 Aguardando revisão — Enviada à chefia da unidade</option>
-                <option value="Em_Revisao" :disabled="!isTopLevelForSelectedUnit && !authStore.isAdmin">🟣 Em revisão — Chefia da unidade está revisando</option>
-                <option value="Aguardando_DIVGP" :disabled="!isTopLevelForSelectedUnit && !authStore.isAdmin">🔷 Aguardando DIVGP — Lote encaminhado à DIVGP</option>
-                <option value="Em_Analise_DIVGP" :disabled="!authStore.isAdmin">💠 Em análise DIVGP — DIVGP está analisando</option>
-                <option value="Devolvida" :disabled="!isTopLevelForSelectedUnit && !authStore.isAdmin">🟠 Devolvida para correção — Necessita ajuste</option>
-                <option value="Aprovada" :disabled="!authStore.isAdmin">🟡 Aprovada — Aprovada para publicação</option>
-                <option value="Publicada" :disabled="!authStore.isAdmin">🟢 Publicada — Escala disponibilizada para consulta</option>
-              </select>
-              <p class="text-[10px] text-gray-500 mt-1">
-                * Fluxo formalizado: <b class="text-gray-700">Em elaboração</b> → <b class="text-blue-700">Aguardando revisão</b> → <b class="text-purple-700">Em revisão</b> → <b class="text-indigo-700">Aguardando DIVGP</b> → <b class="text-cyan-700">Em análise DIVGP</b> → <b class="text-amber-700">Aprovada</b> → <b class="text-emerald-700">Publicada</b> (ou <b class="text-rose-700">Devolvida para correção</b>).
-              </p>
-            </div>
-
+          <!-- Carga Horária Informada e Status Atual (somente exibição — sem combo de alteração de status) -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
             <div class="form-group mb-0">
               <label class="form-label">
                 Carga Horária (Mensal - h) <span class="text-red-500">*</span>
@@ -1463,6 +1464,16 @@
                 placeholder="Informe a carga horária mensal"
                 class="form-control font-mono font-semibold"
               />
+            </div>
+
+            <div class="form-group mb-0 md:col-span-2 flex items-center justify-between bg-gray-50 border border-gray-200 rounded-lg px-3.5 py-2.5">
+              <span class="text-xs font-semibold text-gray-600 uppercase">Status Atual da Escala</span>
+              <span
+                class="px-2.5 py-1 rounded-full text-xs font-bold border inline-flex items-center gap-1"
+                :class="getStatusBadgeClass(editingGradeId ? editingGradeStatusOriginal : 'Rascunho')"
+              >
+                {{ getStatusDisplayLabel(editingGradeId ? editingGradeStatusOriginal : 'Rascunho') }}
+              </span>
             </div>
           </div>
 
@@ -2633,8 +2644,13 @@
           <div class="flex items-center gap-2.5">
             <ArrowUturnLeftIcon class="h-5 w-5 text-rose-200" />
             <div>
-              <h3 class="font-bold text-base">Devolver Escala para Correção</h3>
-              <p class="text-xs text-rose-100" v-if="devolverTargetRow">
+              <h3 class="font-bold text-base">
+                {{ devolverLoteMode ? 'Devolver Lote para Unidade Revisar' : 'Devolver Escala para Correção' }}
+              </h3>
+              <p class="text-xs text-rose-100" v-if="devolverLoteMode">
+                {{ gradesElegiveisDevolucaoDivgp.length }} escala(s) em avaliação na DIVGP serão devolvidas ao órgão de origem
+              </p>
+              <p class="text-xs text-rose-100" v-else-if="devolverTargetRow">
                 {{ devolverTargetRow.nome }} (SIAPE: {{ devolverTargetRow.matricula }})
               </p>
             </div>
@@ -2659,7 +2675,10 @@
               class="form-control text-xs w-full"
             ></textarea>
             <p class="text-[11px] text-gray-500">
-              A escala mudará para o status <b>🟠 Devolvida para correção</b> e a justificativa ficará registrada no histórico de movimentações.
+              {{ devolverLoteMode
+                ? 'As escalas selecionadas pelos filtros atuais retornarão à unidade de origem com o status '
+                : 'A escala mudará para o status '
+              }}<b>🟠 Devolvida para correção</b> e a justificativa ficará registrada no histórico de movimentações.
             </p>
           </div>
         </div>
@@ -2675,10 +2694,13 @@
           <button 
             type="button" 
             @click="confirmarDevolucaoGrade" 
-            :disabled="devolvendoGrade || devolverMotivoInput.trim().length < 3"
+            :disabled="devolvendoGrade || devolverMotivoInput.trim().length < 3 || (devolverLoteMode && gradesElegiveisDevolucaoDivgp.length === 0)"
             class="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
           >
-            {{ devolvendoGrade ? 'Devolvendo...' : 'Confirmar Devolução para Correção' }}
+            {{ devolvendoGrade
+              ? 'Devolvendo...'
+              : (devolverLoteMode ? `Devolver ${gradesElegiveisDevolucaoDivgp.length} Escala(s) p/ Unidade` : 'Confirmar Devolução para Correção')
+            }}
           </button>
         </div>
       </div>
@@ -3171,6 +3193,7 @@ import {
 
 import api from '../services/api';
 import gradeService, { ColaboradorGradeRow, GradeIndicators, ResumoLoteUnidade, GradeMovimentacaoItem, FeriasConsolidadoItem } from '../services/gradeService';
+import divgpService from '../services/divgpService';
 import gerenciaService, { UserScopeResponse } from '../services/gerenciaService';
 import { useAuthStore } from '../stores/auth';
 import { useSearchFilterState } from '../composables/useSearchFilterState';
@@ -3791,10 +3814,26 @@ const isTopLevelForSelectedUnit = computed(() => {
   return false;
 });
 
+// Indica se o usuário logado possui perfil Gerente da DIVGP (não Administrador do Sistema)
+const isDivgpOnlyProfile = computed(() => {
+  if (authStore.isSystemAdmin) return false;
+  const nivel = (userScope.value?.nivel || authStore.user?.gerencia_nivel || '').toUpperCase();
+  return Boolean(
+    authStore.user?.is_divgp_gerente ||
+    nivel === 'DIVGP_ADMIN' ||
+    nivel === 'DIGP_ADMIN' ||
+    authStore.isDivgp ||
+    authStore.isAdmin ||
+    userScope.value?.is_admin
+  );
+});
+
 // Só exibe a etapa intermediária "Enviar para Revisão" se a unidade possuir Postos de Serviço
-// E o usuário não for a própria Chefia da Unidade (ou for Admin visualizando unidade com postos)
+// E o usuário não for a própria Chefia da Unidade (oculto para perfil DIVGP)
 const precisaEnviarParaRevisao = computed(() => {
+  if (isDivgpOnlyProfile.value) return false;
   if (matrixData.value.length === 0) return false;
+  if (isPostoScopedManager.value) return true;
   if (selectedPostoId.value) {
     return !isTopLevelForSelectedUnit.value || authStore.isAdmin;
   }
@@ -4621,22 +4660,39 @@ const aprovarSingleGrade = async (gradeId: number) => {
   }
 };
 
-// Modal de Devolução com Justificativa Obrigatória
+// Modal de Devolução com Justificativa Obrigatória (individual ou em lote pela DIVGP)
 const showDevolverModal = ref(false);
+const devolverLoteMode = ref(false);
 const devolverTargetRow = ref<ColaboradorGradeRow | null>(null);
 const devolverMotivoInput = ref('');
 const devolverError = ref('');
 const devolvendoGrade = ref(false);
 
+const gradesElegiveisDevolucaoDivgp = computed(() => {
+  return sortedMatrixData.value.filter(
+    row => row.grade_id && ['Aguardando_DIVGP', 'Em_Analise_DIVGP', 'Aprovada'].includes(row.grade_status)
+  );
+});
+
 const openDevolverModal = (row: ColaboradorGradeRow) => {
+  devolverLoteMode.value = false;
   devolverTargetRow.value = row;
   devolverMotivoInput.value = '';
   devolverError.value = '';
   showDevolverModal.value = true;
 };
 
+const openDevolverLoteModal = () => {
+  devolverLoteMode.value = true;
+  devolverTargetRow.value = null;
+  devolverMotivoInput.value = '';
+  devolverError.value = gradesElegiveisDevolucaoDivgp.value.length === 0
+    ? 'Nenhuma escala exibida nos filtros atuais está aguardando avaliação da DIVGP (Aguardando DIVGP, Em análise DIVGP ou Aprovada) para ser devolvida à unidade.'
+    : '';
+  showDevolverModal.value = true;
+};
+
 const confirmarDevolucaoGrade = async () => {
-  if (!devolverTargetRow.value?.grade_id) return;
   if (devolverMotivoInput.value.trim().length < 3) {
     devolverError.value = 'Informe a justificativa de devolução (mínimo de 3 caracteres).';
     return;
@@ -4644,12 +4700,27 @@ const confirmarDevolucaoGrade = async () => {
   devolvendoGrade.value = true;
   devolverError.value = '';
   try {
-    await gradeService.devolverGrade(devolverTargetRow.value.grade_id, devolverMotivoInput.value.trim());
-    showDevolverModal.value = false;
-    showToast('Escala devolvida para correção com justificativa registrada!');
-    await fetchData();
+    if (devolverLoteMode.value) {
+      const ids = gradesElegiveisDevolucaoDivgp.value
+        .map(r => Number(r.grade_id))
+        .filter(id => Number.isFinite(id) && id > 0);
+      if (ids.length === 0) {
+        devolverError.value = 'Nenhuma escala elegível encontrada para devolução em lote.';
+        return;
+      }
+      const res = await divgpService.alterarStatusLote(ids, 'Devolvida', devolverMotivoInput.value.trim());
+      showDevolverModal.value = false;
+      showToast(res.message || `${res.atualizadas ?? ids.length} escala(s) devolvida(s) para revisão na unidade!`);
+      await fetchData();
+    } else {
+      if (!devolverTargetRow.value?.grade_id) return;
+      await gradeService.devolverGrade(devolverTargetRow.value.grade_id, devolverMotivoInput.value.trim());
+      showDevolverModal.value = false;
+      showToast('Escala devolvida para correção com justificativa registrada!');
+      await fetchData();
+    }
   } catch (err: any) {
-    devolverError.value = err.response?.data?.detail || err.message || 'Erro ao devolver escala.';
+    devolverError.value = err.response?.data?.detail || err.message || 'Erro ao devolver escala(s).';
   } finally {
     devolvendoGrade.value = false;
   }
@@ -5141,8 +5212,23 @@ interface CriarDiaItem {
 const criarDias = ref<CriarDiaItem[]>([]);
 
 const STATUS_AVALIACAO_DIVGP = ['Aguardando_DIVGP', 'Em_Analise_DIVGP', 'Aprovada'];
+const STATUS_EDITAVEL_POSTO = ['', 'Pendente', 'Sem Escala', 'Rascunho', 'Em_Elaboracao', 'Em elaboração'];
+
 const isRowEmAvaliacaoDivgp = (st?: string | null): boolean => {
   return STATUS_AVALIACAO_DIVGP.includes((st || '').trim());
+};
+
+const isStatusEditavelPosto = (st?: string | null): boolean => {
+  return STATUS_EDITAVEL_POSTO.includes((st || '').trim());
+};
+
+const isRowBloqueadaParaUsuario = (row: ColaboradorGradeRow): boolean => {
+  if (row.grade_status === 'Publicada') return true;
+  if (isPostoScopedManager.value) {
+    return Boolean(row.grade_id) && !isStatusEditavelPosto(row.grade_status);
+  }
+  if (!authStore.isAdmin && isRowEmAvaliacaoDivgp(row.grade_status)) return true;
+  return false;
 };
 
 const isGradePublicada = computed(() => {
@@ -5152,6 +5238,9 @@ const isGradePublicada = computed(() => {
 const isGradeBloqueada = computed(() => {
   if (!editingGradeId.value) return false;
   if (editingGradeStatusOriginal.value === 'Publicada') return true;
+  if (isPostoScopedManager.value) {
+    return !isStatusEditavelPosto(editingGradeStatusOriginal.value);
+  }
   if (STATUS_AVALIACAO_DIVGP.includes(editingGradeStatusOriginal.value) && !authStore.isAdmin) return true;
   return false;
 });
@@ -6174,9 +6263,10 @@ const saveCriarGrade = async () => {
     const savedAno = Number(criarForm.ano);
 
     if (editingGradeId.value) {
+      const statusParaSalvar = isPostoScopedManager.value ? 'Rascunho' : (editingGradeStatusOriginal.value || 'Rascunho');
       await gradeService.updateGrade(Number(editingGradeId.value), {
         posto_id: criarForm.posto_id ? Number(criarForm.posto_id) : null,
-        status: criarForm.status,
+        status: statusParaSalvar,
         carga_horaria_informada: chInformadaFinal,
         observacao: criarForm.observacao,
         permitir_excedente: true,
@@ -6202,7 +6292,7 @@ const saveCriarGrade = async () => {
         posto_id: criarForm.posto_id ? Number(criarForm.posto_id) : null,
         mes: savedMes,
         ano: savedAno,
-        status: criarForm.status,
+        status: 'Rascunho',
         carga_horaria_informada: chInformadaFinal,
         observacao: criarForm.observacao,
         permitir_excedente: true,

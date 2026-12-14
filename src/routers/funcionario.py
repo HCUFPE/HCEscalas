@@ -1,12 +1,14 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
 from datetime import datetime, date
 from pydantic import BaseModel, ConfigDict
 from src.resources.database import get_app_db_session
 from src.controllers.funcionario_controller import FuncionarioController
+from src.providers.funcionario_provider import FuncionarioProvider
+from src.providers.posto_provider import PostoProvider
 from src.auth.auth import auth_handler
-from src.routers.gerencia import get_current_user_info
+from src.routers.gerencia import get_current_user_info, require_divgp_or_admin, require_uorg_or_admin
 
 router = APIRouter(
     prefix="/api/funcionarios",
@@ -215,37 +217,67 @@ async def get_all(session: AsyncSession = Depends(get_app_db_session)):
 async def get_by_id(id: int, session: AsyncSession = Depends(get_app_db_session)):
     return await FuncionarioController.get_by_id(session, id)
 
+async def _validar_colaborador_na_unidade_usuario(
+    session: AsyncSession,
+    funcionario_id: int,
+    user_info: dict
+):
+    """
+    Garante que o Chefe de Unidade (não-admin) só gerencie alocações em postos de serviço
+    para profissionais com lotação ativa na sua própria unidade organizacional.
+    """
+    if user_info.get("is_admin"):
+        return None
+    funcionario = await FuncionarioProvider.get_by_id(session, funcionario_id)
+    if not funcionario:
+        raise HTTPException(status_code=404, detail="Colaborador não encontrado.")
+    allowed_uorgs = {int(u) for u in (user_info.get("uorg_ids") or [])}
+    tem_lotacao_na_unidade = any(
+        lot.data_fim is None and (
+            (lot.uorg_id is not None and int(lot.uorg_id) in allowed_uorgs) or
+            (getattr(lot, "unidade_id", None) is not None and int(lot.unidade_id) in allowed_uorgs)
+        )
+        for lot in (funcionario.lotacoes or [])
+    )
+    if not tem_lotacao_na_unidade:
+        raise HTTPException(
+            status_code=403,
+            detail="Acesso negado: o Chefe de Unidade só pode alocar profissionais lotados na sua própria unidade organizacional."
+        )
+    return funcionario
+
+
 @router.post("", response_model=FuncionarioResponse)
 async def create(
     data: FuncionarioCreate, 
     session: AsyncSession = Depends(get_app_db_session),
-    username: str = Depends(auth_handler.auth_wrapper)
+    user_info: dict = Depends(require_divgp_or_admin)
 ):
-    return await FuncionarioController.create(session, data.model_dump(), username)
+    return await FuncionarioController.create(session, data.model_dump(), user_info["username"])
 
 @router.put("/{id}", response_model=FuncionarioResponse)
 async def update(
     id: int, 
     data: FuncionarioUpdate, 
     session: AsyncSession = Depends(get_app_db_session),
-    username: str = Depends(auth_handler.auth_wrapper)
+    user_info: dict = Depends(require_divgp_or_admin)
 ):
-    return await FuncionarioController.update(session, id, data.model_dump(exclude_unset=True), username)
+    return await FuncionarioController.update(session, id, data.model_dump(exclude_unset=True), user_info["username"])
 
 @router.delete("/{id}")
 async def delete(
     id: int, 
     session: AsyncSession = Depends(get_app_db_session),
-    username: str = Depends(auth_handler.auth_wrapper)
+    user_info: dict = Depends(require_divgp_or_admin)
 ):
     return await FuncionarioController.delete(session, id)
 
 @router.post("/lotacoes/ajustar-inicio-abertas")
 async def ajustar_inicio_lotacoes_abertas(
     session: AsyncSession = Depends(get_app_db_session),
-    username: str = Depends(auth_handler.auth_wrapper)
+    user_info: dict = Depends(require_divgp_or_admin)
 ):
-    return await FuncionarioController.ajustar_inicio_lotacoes_abertas(session, username)
+    return await FuncionarioController.ajustar_inicio_lotacoes_abertas(session, user_info["username"])
 
 # --- Routes for Lotacao ---
 @router.post("/{id}/lotacoes", response_model=FuncionarioLotacaoResponse)
@@ -253,9 +285,24 @@ async def add_lotacao(
     id: int,
     data: FuncionarioLotacaoCreate,
     session: AsyncSession = Depends(get_app_db_session),
-    username: str = Depends(auth_handler.auth_wrapper)
+    user_info: dict = Depends(require_uorg_or_admin)
 ):
-    return await FuncionarioController.add_lotacao(session, id, data.model_dump(), username)
+    await _validar_colaborador_na_unidade_usuario(session, id, user_info)
+    payload = data.model_dump()
+    if not user_info.get("is_admin"):
+        posto_id = payload.get("posto_id")
+        if not posto_id:
+            raise HTTPException(
+                status_code=400,
+                detail="O Chefe de Unidade deve selecionar um Posto de Serviço para alocar o profissional."
+            )
+        posto = await PostoProvider.get_by_id(session, int(posto_id))
+        if not posto:
+            raise HTTPException(status_code=404, detail="Posto de Serviço selecionado não encontrado.")
+        # O posto de serviço pode pertencer à própria unidade ou a outra unidade; garante UORG consistente
+        if posto.uorg_id and not (payload.get("uorg_id") or payload.get("unidade_id")):
+            payload["uorg_id"] = posto.uorg_id
+    return await FuncionarioController.add_lotacao(session, id, payload, user_info["username"])
 
 @router.put("/{id}/lotacoes/{lotacao_id}", response_model=FuncionarioLotacaoResponse)
 async def update_lotacao(
@@ -263,17 +310,62 @@ async def update_lotacao(
     lotacao_id: int,
     data: FuncionarioLotacaoUpdate,
     session: AsyncSession = Depends(get_app_db_session),
-    username: str = Depends(auth_handler.auth_wrapper)
+    user_info: dict = Depends(require_uorg_or_admin)
 ):
-    return await FuncionarioController.update_lotacao(session, id, lotacao_id, data.model_dump(exclude_unset=True), username)
+    funcionario = await _validar_colaborador_na_unidade_usuario(session, id, user_info)
+    payload = data.model_dump(exclude_unset=True)
+    if not user_info.get("is_admin"):
+        allowed_uorgs = {int(u) for u in (user_info.get("uorg_ids") or [])}
+        lotacoes = funcionario.lotacoes or []
+        target_lot = next((l for l in lotacoes if l.id == lotacao_id), None)
+        if not target_lot:
+            raise HTTPException(status_code=404, detail="Lotação não encontrada para este colaborador.")
+        new_uorg = payload.get("uorg_id") if "uorg_id" in payload else payload.get("unidade_id")
+        leaving_unit = (
+            payload.get("data_fim") is not None
+            or (new_uorg is not None and int(new_uorg) not in allowed_uorgs)
+        )
+        if leaving_unit:
+            outras_ativas_na_unidade = [
+                l for l in lotacoes
+                if l.id != lotacao_id and l.data_fim is None and (
+                    (l.uorg_id is not None and int(l.uorg_id) in allowed_uorgs) or
+                    (getattr(l, "unidade_id", None) is not None and int(l.unidade_id) in allowed_uorgs)
+                )
+            ]
+            if not outras_ativas_na_unidade:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Não é possível encerrar ou transferir a única lotação ativa do colaborador na sua unidade. Apenas a DIVGP pode desvincular o profissional da unidade de origem."
+                )
+    return await FuncionarioController.update_lotacao(session, id, lotacao_id, payload, user_info["username"])
 
 @router.delete("/{id}/lotacoes/{lotacao_id}")
 async def remove_lotacao(
     id: int,
     lotacao_id: int,
     session: AsyncSession = Depends(get_app_db_session),
-    username: str = Depends(auth_handler.auth_wrapper)
+    user_info: dict = Depends(require_uorg_or_admin)
 ):
+    funcionario = await _validar_colaborador_na_unidade_usuario(session, id, user_info)
+    if not user_info.get("is_admin"):
+        allowed_uorgs = {int(u) for u in (user_info.get("uorg_ids") or [])}
+        lotacoes = funcionario.lotacoes or []
+        target_lot = next((l for l in lotacoes if l.id == lotacao_id), None)
+        if not target_lot:
+            raise HTTPException(status_code=404, detail="Lotação não encontrada para este colaborador.")
+        outras_ativas_na_unidade = [
+            l for l in lotacoes
+            if l.id != lotacao_id and l.data_fim is None and (
+                (l.uorg_id is not None and int(l.uorg_id) in allowed_uorgs) or
+                (getattr(l, "unidade_id", None) is not None and int(l.unidade_id) in allowed_uorgs)
+            )
+        ]
+        if not outras_ativas_na_unidade:
+            raise HTTPException(
+                status_code=400,
+                detail="Não é possível remover a única lotação ativa do colaborador na sua unidade. Apenas a DIVGP pode desvincular o profissional da unidade de origem."
+            )
     return await FuncionarioController.remove_lotacao(session, id, lotacao_id)
 
 # --- Routes for Ferias ---
@@ -314,7 +406,7 @@ async def remove_ferias(
 @router.post("/importar-onedrive")
 async def importar_onedrive(
     session: AsyncSession = Depends(get_app_db_session),
-    username: str = Depends(auth_handler.auth_wrapper)
+    user_info: dict = Depends(require_divgp_or_admin)
 ):
     import os
     from src.helpers.funcionario_importer import FuncionarioImporter
@@ -329,7 +421,7 @@ async def importar_onedrive(
     return await FuncionarioImporter.import_from_excel(
         session=session,
         file_path_or_bytes=file_to_use,
-        login=username,
+        login=user_info["username"],
         sheet_target="Relação nominal trabalhador"
     )
 

@@ -33,6 +33,16 @@
       <div class="p-6">
         <!-- TAB 1: UORGs -->
         <div v-if="currentTab === 'uorgs'" class="space-y-4">
+          <div v-if="isUorgScopedManager" class="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-2.5">
+            <LockClosedIcon class="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p class="font-bold text-amber-950">Visualização de Unidades Organizacionais (Somente Leitura)</p>
+              <p class="mt-0.5 text-amber-800">
+                Como <b>Chefe de Unidade Organizacional</b>, você pode cadastrar, editar e excluir <b>Postos de Serviço</b> vinculados à sua unidade na aba <b>Postos de Serviço</b>.
+              </p>
+            </div>
+          </div>
+
           <div class="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
             <div class="relative flex-1 max-w-md">
               <MagnifyingGlassIcon class="h-5 w-5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -51,7 +61,7 @@
                 <XMarkIcon class="h-4 w-4" />
               </button>
             </div>
-            <div class="flex items-center gap-2">
+            <div v-if="canManageUorgs" class="flex items-center gap-2">
               <button @click="openModal('uorg')" class="inline-flex items-center justify-center gap-2 bg-paper-primary hover:bg-paper-primary-hover text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-paper-primary focus:ring-offset-2 cursor-pointer">
                 <PlusIcon class="h-5 w-5" />
                 Nova UORG
@@ -99,15 +109,15 @@
                       <span class="text-xs text-gray-500 font-mono">{{ getSortIconUorg('data_alteracao') }}</span>
                     </div>
                   </th>
-                  <th class="px-4 py-3 w-24 text-center">Ações</th>
+                  <th v-if="canManageUorgs" class="px-4 py-3 w-24 text-center">Ações</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100">
                 <tr v-if="loading" class="animate-pulse">
-                  <td colspan="7" class="px-4 py-8 text-center text-gray-500">Carregando...</td>
+                  <td :colspan="canManageUorgs ? 7 : 6" class="px-4 py-8 text-center text-gray-500">Carregando...</td>
                 </tr>
                 <tr v-else-if="filteredUorgs.length === 0">
-                  <td colspan="7" class="px-4 py-8 text-center text-gray-500">Nenhuma UORG encontrada.</td>
+                  <td :colspan="canManageUorgs ? 7 : 6" class="px-4 py-8 text-center text-gray-500">Nenhuma UORG encontrada.</td>
                 </tr>
                 <tr v-else v-for="item in filteredUorgs" :key="item.id" class="hover:bg-gray-50 transition-colors">
                   <td class="px-4 py-3 text-gray-500 font-mono text-xs">#{{ item.id }}</td>
@@ -140,7 +150,7 @@
                   </td>
                   <td class="px-4 py-3 text-gray-500 text-xs truncate max-w-[120px]" :title="item.login">{{ item.login || '-' }}</td>
                   <td class="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{{ formatDate(item.data_alteracao) }}</td>
-                  <td class="px-4 py-3 text-center space-x-1">
+                  <td v-if="canManageUorgs" class="px-4 py-3 text-center space-x-1">
                     <button @click="openModal('uorg', item)" class="text-paper-primary hover:text-paper-primary-hover p-1.5 rounded-full hover:bg-paper-primary/10 transition-colors inline-flex" title="Editar">
                       <PencilSquareIcon class="h-5 w-5" />
                     </button>
@@ -156,6 +166,16 @@
 
         <!-- TAB 2: Postos de Serviço -->
         <div v-if="currentTab === 'postos'" class="space-y-4">
+          <div v-if="isUorgScopedManager" class="p-3.5 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-start gap-2.5">
+            <MapPinIcon class="h-5 w-5 text-blue-600 shrink-0 mt-0.5" />
+            <div>
+              <p class="font-bold text-blue-950">Gestão de Postos da sua Unidade Organizacional</p>
+              <p class="mt-0.5 text-blue-800">
+                Exibindo os postos de serviço vinculados à sua unidade (<b>{{ userScope?.descricao_escopo || 'Unidade gerenciada' }}</b>). Novos postos serão cadastrados exclusivamente para a sua unidade.
+              </p>
+            </div>
+          </div>
+
           <div class="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
             <div class="relative flex-1 max-w-md">
               <MagnifyingGlassIcon class="h-5 w-5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -174,8 +194,8 @@
                 <XMarkIcon class="h-4 w-4" />
               </button>
             </div>
-            <div class="flex items-center gap-2">
-              <button @click="openModal('posto')" class="inline-flex items-center justify-center gap-2 bg-paper-primary hover:bg-paper-primary-hover text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-paper-primary focus:ring-offset-2">
+            <div v-if="canCreatePosto" class="flex items-center gap-2">
+              <button @click="openModal('posto')" class="inline-flex items-center justify-center gap-2 bg-paper-primary hover:bg-paper-primary-hover text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-paper-primary focus:ring-offset-2 cursor-pointer">
                 <PlusIcon class="h-5 w-5" />
                 Novo Posto de Serviço
               </button>
@@ -243,12 +263,15 @@
                   <td class="px-4 py-3 text-gray-500 text-xs truncate max-w-[120px]" :title="item.login">{{ item.login || '-' }}</td>
                   <td class="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{{ formatDate(item.data_alteracao) }}</td>
                   <td class="px-4 py-3 text-center space-x-1">
-                    <button @click="openModal('posto', item)" class="text-paper-primary hover:text-paper-primary-hover p-1.5 rounded-full hover:bg-paper-primary/10 transition-colors inline-flex" title="Editar">
-                      <PencilSquareIcon class="h-5 w-5" />
-                    </button>
-                    <button @click="deleteItem('posto', item.id)" class="text-paper-danger hover:text-paper-danger-hover p-1.5 rounded-full hover:bg-paper-danger/10 transition-colors inline-flex" title="Excluir">
-                      <TrashIcon class="h-5 w-5" />
-                    </button>
+                    <template v-if="canManagePosto(item)">
+                      <button @click="openModal('posto', item)" class="text-paper-primary hover:text-paper-primary-hover p-1.5 rounded-full hover:bg-paper-primary/10 transition-colors inline-flex cursor-pointer" title="Editar">
+                        <PencilSquareIcon class="h-5 w-5" />
+                      </button>
+                      <button @click="deleteItem('posto', item.id)" class="text-paper-danger hover:text-paper-danger-hover p-1.5 rounded-full hover:bg-paper-danger/10 transition-colors inline-flex cursor-pointer" title="Excluir">
+                        <TrashIcon class="h-5 w-5" />
+                      </button>
+                    </template>
+                    <span v-else class="text-xs text-gray-400 italic" title="Posto vinculado a outra unidade">Somente leitura</span>
                   </td>
                 </tr>
               </tbody>
@@ -341,14 +364,23 @@
               <select 
                 v-model="formData.uorg_id" 
                 required 
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm"
+                :disabled="isUorgScopedManager && uorgsDisponiveisParaPosto.length <= 1"
+                :class="[
+                  'w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm',
+                  isUorgScopedManager && uorgsDisponiveisParaPosto.length <= 1 ? 'bg-gray-100 text-gray-700 cursor-not-allowed' : ''
+                ]"
               >
                 <option value="" disabled>Selecione a Unidade (UORG) à qual o posto está subordinado</option>
-                <option v-for="uorg in sortedUorgs" :key="uorg.id" :value="uorg.id">
+                <option v-for="uorg in uorgsDisponiveisParaPosto" :key="uorg.id" :value="uorg.id">
                   {{ uorg.nome }} {{ uorg.sigla ? `(${uorg.sigla})` : '' }} {{ uorg.uorg_pai ? `— Subordinada a: ${uorg.uorg_pai.nome}` : '' }}
                 </option>
               </select>
-              <p class="text-xs text-gray-500 mt-1">Ao gravar o posto de serviço, ele será vinculado a esta Unidade Organizacional e à sua hierarquia.</p>
+              <p class="text-xs text-gray-500 mt-1">
+                {{ isUorgScopedManager
+                  ? 'Como Chefe de Unidade, você só pode cadastrar postos de serviço vinculados à sua própria unidade organizacional.'
+                  : 'Ao gravar o posto de serviço, ele será vinculado a esta Unidade Organizacional e à sua hierarquia.'
+                }}
+              </p>
             </div>
           </template>
 
@@ -385,10 +417,45 @@ import { ref, reactive, computed, onMounted } from 'vue';
 import { 
   PlusIcon, PencilSquareIcon, TrashIcon, XMarkIcon, 
   ExclamationCircleIcon, ArrowPathIcon, BuildingOfficeIcon,
-  MapPinIcon, MagnifyingGlassIcon
+  MapPinIcon, MagnifyingGlassIcon, LockClosedIcon
 } from '@heroicons/vue/24/outline';
 import api from '../services/api';
+import { useAuthStore } from '../stores/auth';
+import gerenciaService, { UserScopeResponse } from '../services/gerenciaService';
 import { useSearchFilterState } from '../composables/useSearchFilterState';
+
+const authStore = useAuthStore();
+const userScope = ref<UserScopeResponse | null>(null);
+
+const isAdminOrDivgp = computed(() => {
+  return Boolean(
+    authStore.isAdmin ||
+    authStore.isDivgp ||
+    userScope.value?.is_admin ||
+    userScope.value?.nivel === 'DIVGP_ADMIN' ||
+    userScope.value?.nivel === 'DIGP_ADMIN'
+  );
+});
+
+const allowedUorgIds = computed<number[]>(() => {
+  if (isAdminOrDivgp.value) return [];
+  return (userScope.value?.uorg_ids || []).map((id: any) => Number(id));
+});
+
+const isUorgScopedManager = computed(() => {
+  const nivel = (userScope.value?.nivel || '').toUpperCase();
+  return !isAdminOrDivgp.value && ['UORG', 'UNIDADE', 'SETOR'].includes(nivel) && allowedUorgIds.value.length > 0;
+});
+
+const canManageUorgs = computed(() => isAdminOrDivgp.value);
+const canCreatePosto = computed(() => isAdminOrDivgp.value || isUorgScopedManager.value);
+
+const canManagePosto = (posto: any) => {
+  if (isAdminOrDivgp.value) return true;
+  if (!isUorgScopedManager.value) return false;
+  const uorgId = Number(posto?.uorg_id || posto?.unidade_id || 0);
+  return allowedUorgIds.value.includes(uorgId);
+};
 
 const tabs = [
   { id: 'uorgs', name: 'Unidades Organizacionais (UORGs)', icon: BuildingOfficeIcon },
@@ -505,6 +572,9 @@ const getSortIconUorg = (column: SortableUorgColumn) => {
 
 const filteredPostos = computed(() => {
   let list = Array.isArray(postos.value) ? postos.value : [];
+  if (isUorgScopedManager.value) {
+    list = list.filter(p => allowedUorgIds.value.includes(Number(p.uorg_id || p.unidade_id || 0)));
+  }
   if (searchPosto.value) {
     const q = String(searchPosto.value).toLowerCase();
     list = list.filter(p => 
@@ -570,6 +640,14 @@ const sortedUorgs = computed(() => {
   return [...list].sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' }));
 });
 
+const uorgsDisponiveisParaPosto = computed(() => {
+  if (isAdminOrDivgp.value) return sortedUorgs.value;
+  if (isUorgScopedManager.value) {
+    return sortedUorgs.value.filter(u => allowedUorgIds.value.includes(Number(u.id)));
+  }
+  return [];
+});
+
 const availableParentUorgs = computed(() => {
   const list = sortedUorgs.value;
   if (!isEditing.value || !formData.id) return list;
@@ -596,10 +674,18 @@ const formatDate = (dateStr: string) => {
 const fetchData = async () => {
   loading.value = true;
   try {
-    const [resUorgs, resPostos] = await Promise.allSettled([
+    const [resUorgs, resPostos, resScope] = await Promise.allSettled([
       api.get('/api/uorgs'),
-      api.get('/api/postos')
+      api.get('/api/postos'),
+      gerenciaService.getMyScope()
     ]);
+
+    if (resScope.status === 'fulfilled' && resScope.value) {
+      userScope.value = resScope.value;
+      if (isUorgScopedManager.value) {
+        currentTab.value = 'postos';
+      }
+    }
 
     if (resUorgs.status === 'fulfilled') {
       uorgs.value = Array.isArray(resUorgs.value.data) ? resUorgs.value.data : [];
@@ -622,6 +708,10 @@ const fetchData = async () => {
 };
 
 const openModal = (type: 'uorg' | 'posto', item: any = null) => {
+  if (type === 'uorg' && !canManageUorgs.value) return;
+  if (type === 'posto' && !canCreatePosto.value) return;
+  if (type === 'posto' && item && !canManagePosto(item)) return;
+
   modalType.value = type;
   isEditing.value = !!item;
   errorMsg.value = '';
@@ -639,7 +729,9 @@ const openModal = (type: 'uorg' | 'posto', item: any = null) => {
     formData.codigo = '';
     formData.sigla = '';
     formData.uorg_pai_id = null;
-    formData.uorg_id = '';
+    formData.uorg_id = (type === 'posto' && isUorgScopedManager.value && uorgsDisponiveisParaPosto.value.length > 0)
+      ? uorgsDisponiveisParaPosto.value[0].id
+      : '';
   }
   
   isModalOpen.value = true;

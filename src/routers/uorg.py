@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict
 from src.resources.database import get_app_db_session
 from src.controllers.uorg_controller import UorgController
 from src.auth.auth import auth_handler
+from src.routers.gerencia import require_divgp_or_admin
 
 router = APIRouter(
     prefix="/api/uorgs",
@@ -774,24 +775,24 @@ async def get_uorg_by_id(id: int, session: AsyncSession = Depends(get_app_db_ses
 async def create_uorg(
     data: UorgCreate, 
     session: AsyncSession = Depends(get_app_db_session),
-    username: str = Depends(auth_handler.auth_wrapper)
+    user_info: dict = Depends(require_divgp_or_admin)
 ):
-    return await UorgController.create(session, data.model_dump(), username)
+    return await UorgController.create(session, data.model_dump(), user_info["username"])
 
 @router.put("/{id}", response_model=UorgResponse)
 async def update_uorg(
     id: int, 
     data: UorgUpdate, 
     session: AsyncSession = Depends(get_app_db_session),
-    username: str = Depends(auth_handler.auth_wrapper)
+    user_info: dict = Depends(require_divgp_or_admin)
 ):
-    return await UorgController.update(session, id, data.model_dump(exclude_unset=True), username)
+    return await UorgController.update(session, id, data.model_dump(exclude_unset=True), user_info["username"])
 
 @router.delete("/{id}")
 async def delete_uorg(
     id: int, 
     session: AsyncSession = Depends(get_app_db_session),
-    username: str = Depends(auth_handler.auth_wrapper)
+    user_info: dict = Depends(require_divgp_or_admin)
 ):
     return await UorgController.delete(session, id)
 

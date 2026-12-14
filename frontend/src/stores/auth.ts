@@ -73,6 +73,17 @@ export const useAuthStore = defineStore('auth', () => {
     return isAdmin.value;
   });
 
+  // Perfil exclusivo de Chefe/Supervisor de Posto de Serviço (sem acesso aos menus Unidades Organizacionais e Colaboradores)
+  const isPostoOnly = computed(() => {
+    if (!user.value) return false;
+    if (isAdmin.value || isDivgp.value) return false;
+    return (user.value.gerencia_nivel || "").toUpperCase() === "POSTO";
+  });
+
+  const canAccessOrganizacaoEColaboradores = computed(() => {
+    return !isPostoOnly.value;
+  });
+
   function setToken(token: string) {
     accessToken.value = token;
     localStorage.setItem('accessToken', token);
@@ -162,6 +173,8 @@ export const useAuthStore = defineStore('auth', () => {
     isSystemAdmin,
     isAdmin, 
     isDivgp,
+    isPostoOnly,
+    canAccessOrganizacaoEColaboradores,
     login, 
     logout,
     setToken,

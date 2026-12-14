@@ -33,8 +33,62 @@ async def get_current_user_info(
         "groups": groups,
         "is_admin": is_admin,
         "is_system_admin": is_system_admin,
-        "nivel": scope.get("nivel")
+        "nivel": scope.get("nivel"),
+        "uorg_ids": scope.get("uorg_ids") or [],
+        "posto_ids": scope.get("posto_ids") or []
     }
+
+
+async def require_divgp_or_admin(
+    user_info: dict = Depends(get_current_user_info)
+) -> dict:
+    """
+    Restringe a operação exclusivamente a usuários com perfil DIVGP ou Administrador do sistema.
+    """
+    if not user_info.get("is_admin"):
+        raise HTTPException(
+            status_code=403,
+            detail="Acesso negado: esta operação é restrita à DIVGP e Administradores do sistema."
+        )
+    return user_info
+
+
+async def require_uorg_or_admin(
+    user_info: dict = Depends(get_current_user_info)
+) -> dict:
+    """
+    Permite acesso apenas a DIVGP/Admin ou Chefes de Unidade Organizacional (UORG/UNIDADE/SETOR).
+    Bloqueia Chefes de Posto de Serviço (POSTO) e Colaboradores comuns.
+    """
+    if user_info.get("is_admin"):
+        return user_info
+    nivel = (user_info.get("nivel") or "").upper()
+    if nivel == "POSTO":
+        raise HTTPException(
+            status_code=403,
+            detail="Acesso negado: Chefes de Posto de Serviço não possuem permissão para gerenciar Unidades Organizacionais, Postos de Serviço ou Colaboradores."
+        )
+    if nivel not in ("UORG", "UNIDADE", "SETOR") or not user_info.get("uorg_ids"):
+        raise HTTPException(
+            status_code=403,
+            detail="Acesso negado: permissão restrita a Chefes de Unidade Organizacional, DIVGP ou Administradores."
+        )
+    return user_info
+
+
+async def require_non_posto_user(
+    user_info: dict = Depends(get_current_user_info)
+) -> dict:
+    """
+    Bloqueia operações de gestão de Unidades Organizacionais, Postos de Serviço e Colaboradores
+    para usuários cujo perfil exclusivo é Chefe/Supervisor de Posto de Serviço (nivel='POSTO').
+    """
+    if not user_info.get("is_admin") and (user_info.get("nivel") or "").upper() == "POSTO":
+        raise HTTPException(
+            status_code=403,
+            detail="Acesso negado: Chefes de Posto de Serviço não possuem permissão para gerenciar Unidades Organizacionais, Postos de Serviço ou Colaboradores."
+        )
+    return user_info
 
 # Pydantic Schemas
 class UorgSimple(BaseModel):
