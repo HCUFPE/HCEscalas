@@ -5487,14 +5487,16 @@ const TURNOS_DIARISTA_MAP: Record<string, number> = {
   '6H': 6, AFIN6: 6, FD6: 6, FD: 6, FE6: 6,
   AFIN7: 7, '7H': 7, FE7: 7,
   MT: 8, D8: 8, ADM: 8, '8H': 8, P8H13I: 8, P8H14I: 8, PM8H7: 8, PM8H8: 8,
-  MT1: 8, MT2: 8, MT3: 8, MT4: 8, MT5: 8, MT6: 8, MT7: 8, MT8: 8, MT11: 8, MT12: 8, MT13: 8, MT16: 8,
-  MT22: 8, MT23: 8, MT24: 8, MT25: 8, MT26: 8, MT27: 8, MT28: 8, MT29: 8, MT30: 8, MT47: 8, MT49: 8,
+  MT1: 8, MT2: 8, MT3: 8, MT4: 8, MT5: 8, MT6: 8, MT7: 8, MT8: 8, MT11: 8, MT12: 8, MT13: 8,
+  MT14: 8, MT15: 8, MT16: 8, MT17: 8, MT18: 8, MT19: 8, MT20: 8, MT21: 8, MT22: 8, MT23: 8,
+  MT24: 8, MT25: 8, MT26: 8, MT27: 8, MT28: 8, MT29: 8, MT30: 8, MT31: 8, MT32: 8, MT33: 8,
+  MT34: 8, MT35: 8, MT36: 8, MT37: 8, MT38: 8, MT39: 8, MT40: 8, MT41: 8, MT42: 8, MT43: 8,
+  MT44: 8, MT45: 8, MT46: 8, MT47: 8, MT48: 8, MT49: 8,
   AFIN8: 8, FD8: 8, FE8: 8
 };
 
 const TURNOS_PLANTONISTA_MAP: Record<string, number> = {
   PM10H7: 10, PM10H8: 10, '10H': 10, FE10: 10,
-  MT14: 10, MT15: 10, MT17: 10, MT18: 10, MT19: 10, MT20: 10, MT21: 10,
   D: 12, SD: 12, DIA: 12, DIURNO: 12, P12D: 12, '12X36': 12, P12: 12, DA12: 12, M7: 12,
   D1: 12, D2: 12, D3: 12, D4: 12, D5: 12, D6: 12, D7: 12, D9: 12,
   // Plantões noturnos que cobrem 22h–05h (+1h noturna: 12h -> 13h)
