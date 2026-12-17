@@ -9,11 +9,11 @@
           </h1>
         </div>
         <p class="text-xs sm:text-sm text-gray-600">
-          Consulte as escalas mensais publicadas por Unidade, Posto de Serviço, Colaborador, Mês e Ano, com visualização web, impressão e geração de PDF.
+          Consulte as escalas mensais publicadas por Unidade, Posto de Serviço, Colaborador, Mês e Ano, com visualização web e geração de PDF.
         </p>
       </div>
 
-      <!-- Ações Rápidas: Visualização / Impressão / PDF -->
+      <!-- Ações Rápidas: Visualização / PDF -->
       <div class="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -22,17 +22,6 @@
         >
           <TableCellsIcon class="h-4 w-4" />
           <span>Visualização Web ({{ escalasPublicadas.length }})</span>
-        </button>
-
-        <button
-          type="button"
-          @click="imprimirEscalaPublicada"
-          :disabled="escalasPublicadas.length === 0"
-          class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white hover:bg-gray-50 text-gray-800 border border-gray-300 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          title="Imprimir escala publicada em formato institucional A4 Paisagem"
-        >
-          <PrinterIcon class="h-4 w-4 text-paper-primary" />
-          <span>Impressão</span>
         </button>
 
         <button
@@ -192,7 +181,7 @@
         </div>
 
         <div class="flex items-center gap-2 text-xs text-blue-200">
-          <span>Escala publicada • Visualização • Impressão • PDF</span>
+          <span>Escala publicada • Visualização • PDF</span>
         </div>
       </div>
 
@@ -393,7 +382,6 @@
 import { ref, computed, onMounted } from 'vue';
 import {
   MagnifyingGlassIcon,
-  PrinterIcon,
   DocumentArrowDownIcon,
   TableCellsIcon
 } from '@heroicons/vue/24/outline';
@@ -749,10 +737,6 @@ const gerarDocumentoImpressaoPdf = (autoPrint: boolean = true) => {
   } else {
     window.print();
   }
-};
-
-const imprimirEscalaPublicada = () => {
-  gerarDocumentoImpressaoPdf(true);
 };
 
 const exportarPdfEscalaPublicada = () => {

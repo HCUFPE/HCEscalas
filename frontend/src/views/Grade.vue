@@ -111,7 +111,17 @@
         </div>
 
         <!-- Action Buttons -->
-        
+        <button 
+          type="button"
+          @click="imprimirEscalaSelecionada()" 
+          :disabled="sortedMatrixData.length === 0"
+          class="inline-flex items-center gap-1.5 bg-white hover:bg-gray-50 text-paper-sidebar border border-gray-300 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all shadow-xs hover:border-gray-400 cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+          title="Imprimir ou salvar em PDF a escala exibida conforme os filtros selecionados (A4 Paisagem)"
+        >
+          <PrinterIcon class="h-3.5 w-3.5 text-paper-primary" />
+          <span>Imprimir Escala</span>
+        </button>
+
         <button 
           @click="openCopiarModal" 
           class="inline-flex items-center gap-1.5 bg-white hover:bg-gray-50 text-paper-sidebar border border-gray-300 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all shadow-xs hover:border-gray-400 cursor-pointer whitespace-nowrap"
@@ -830,6 +840,16 @@
                   title="Devolver para correção (Retorna ao órgão de origem — Status: Devolvida para correção)"
                 >
                   <ArrowUturnLeftIcon class="h-4 w-4" />
+                </button>
+
+                <!-- Botão Imprimir Escala Individual do Colaborador -->
+                <button 
+                  v-if="row.grade_id" 
+                  @click="imprimirEscalaSelecionada([row])" 
+                  class="p-1 text-emerald-700 hover:bg-emerald-50 rounded transition-colors inline-flex cursor-pointer"
+                  title="Imprimir / Salvar PDF da escala deste colaborador"
+                >
+                  <PrinterIcon class="h-4 w-4" />
                 </button>
 
                 <!-- Botão Histórico de Movimentações da Escala -->
@@ -1912,6 +1932,15 @@
                   </select>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <!-- Aviso de Alinhamento Inteligente por Dia da Semana -->
+          <div class="p-3 bg-indigo-50/80 border border-indigo-200 rounded-xl text-xs text-indigo-900 flex items-start gap-2">
+            <CalendarDaysIcon class="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
+            <div>
+              <span class="font-bold">Alinhamento automático por dia da semana:</span>
+              <span class="ml-1">{{ resumoAlinhamentoCopia }}</span>
             </div>
           </div>
 
@@ -3188,7 +3217,8 @@ import {
   ArrowUturnLeftIcon,
   CalendarIcon,
   TableCellsIcon,
-  ClockIcon
+  ClockIcon,
+  PrinterIcon
 } from '@heroicons/vue/24/outline';
 
 import api from '../services/api';
@@ -4724,6 +4754,242 @@ const confirmarDevolucaoGrade = async () => {
     devolverError.value = err.response?.data?.detail || err.message || 'Erro ao devolver escala(s).';
   } finally {
     devolvendoGrade.value = false;
+  }
+};
+
+// =========================================================================
+// IMPRESSÃO / EXPORTAÇÃO PDF DA ESCALA SELECIONADA (A4 PAISAGEM)
+// =========================================================================
+const imprimirEscalaSelecionada = (rowsOverride?: ColaboradorGradeRow[]) => {
+  const rows = rowsOverride && rowsOverride.length > 0 ? rowsOverride : sortedMatrixData.value;
+  if (!rows || rows.length === 0) return;
+
+  const escapeHtml = (value?: string | number | null): string => {
+    if (value === null || value === undefined) return '';
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  const getStatusTextoLimpo = (status?: string | null): string => {
+    const s = (status || '').trim();
+    const map: Record<string, string> = {
+      Publicada: 'Publicada',
+      Aprovada: 'Aprovada',
+      Em_Analise_DIVGP: 'Em análise DIVGP',
+      Aguardando_DIVGP: 'Aguardando DIVGP',
+      Em_Revisao: 'Em revisão',
+      Enviada_Superior: 'Aguardando revisão',
+      Aguardando_Revisao: 'Aguardando revisão',
+      Enviada: 'Aguardando revisão',
+      Devolvida: 'Devolvida',
+      Devolvida_Correcao: 'Devolvida',
+      Rascunho: 'Em elaboração',
+      Em_Elaboracao: 'Em elaboração',
+      Pendente: 'Sem escala'
+    };
+    return map[s] || s || 'Sem escala';
+  };
+
+  const getDescricaoLegendaPrint = (sigla: string): string => {
+    const s = sigla.trim().toUpperCase();
+    if (s === 'FE') return 'Férias Regulamentares';
+    if (s === 'FR') return 'Feriado Oficial';
+    if (s === 'FD') return 'Feriado com dispensa do labor';
+    if (s === 'RC') return 'Recesso';
+    if (s === 'F') return 'Folga';
+    if (s === 'ABONO') return 'Abono (Carga horária do dia)';
+    const esc = escalas.value.find(
+      (e: any) => (e.sigla || '').trim().toUpperCase() === s || (e.codigo || '').trim().toUpperCase() === s
+    );
+    if (esc) {
+      const ini = esc.inicio_jornada ? String(esc.inicio_jornada).slice(0, 5) : '';
+      const fim = esc.fim_jornada ? String(esc.fim_jornada).slice(0, 5) : '';
+      const horario = ini && fim ? ` (${ini} às ${fim})` : '';
+      return `${esc.descricao || esc.nome || s}${horario}`;
+    }
+    const leg = legendas.value.find((l: any) => (l.sigla || '').trim().toUpperCase() === s);
+    if (leg) return leg.descricao || leg.nome || s;
+    return s;
+  };
+
+  const numDias = totalDiasMes.value;
+  const mesNome = mesesNomes[selectedMes.value - 1] || String(selectedMes.value);
+  const anoVal = selectedAno.value;
+
+  const unidadeObj = selectedUnidadeId.value
+    ? unidades.value.find((u: any) => Number(u.id) === Number(selectedUnidadeId.value))
+    : null;
+  const unidadeTitulo = unidadeObj
+    ? `${unidadeObj.nome}${unidadeObj.sigla ? ` (${unidadeObj.sigla})` : ''}`
+    : 'Todas as Unidades Autorizadas';
+
+  const postoObj = selectedPostoId.value
+    ? todosPostos.value.find((p: any) => Number(p.id) === Number(selectedPostoId.value))
+    : null;
+  const cargoObj = selectedCargoId.value
+    ? cargos.value.find((c: any) => Number(c.id) === Number(selectedCargoId.value))
+    : null;
+
+  const filtrosPartes: string[] = [unidadeTitulo];
+  if (postoObj) filtrosPartes.push(`Posto: ${postoObj.nome}`);
+  if (cargoObj) filtrosPartes.push(`Categoria: ${cargoObj.nome}`);
+  if (selectedStatus.value && selectedStatus.value !== 'Todos') {
+    filtrosPartes.push(`Status: ${getStatusTextoLimpo(selectedStatus.value)}`);
+  }
+  if (rowsOverride && rowsOverride.length === 1) {
+    filtrosPartes.push(`Colaborador: ${rowsOverride[0].nome}`);
+  }
+
+  let headersDiasHtml = '';
+  for (let d = 1; d <= numDias; d++) {
+    const wk = isWeekend(d);
+    headersDiasHtml += `<th style="background:${wk ? '#e2e8f0' : '#f8fafc'}; padding:3px 1px; text-align:center; font-size:8.5px; border:1px solid #cbd5e1;">${d}<br/><span style="font-weight:normal; font-size:7.5px;">${escapeHtml(getDiaSemanaSigla(d))}</span></th>`;
+  }
+
+  const siglasUsadas = new Set<string>();
+  let rowsHtml = '';
+
+  rows.forEach((row) => {
+    const diasMap = new Map<number, any>();
+    (row.dias || []).forEach((d: any) => diasMap.set(Number(d.dia), d));
+
+    let diasCells = '';
+    for (let d = 1; d <= numDias; d++) {
+      const item = diasMap.get(d);
+      const wk = isWeekend(d);
+      const sigla = item?.sigla ? String(item.sigla).trim() : '';
+      const val = sigla || (item?.is_ferias ? 'FE' : (item?.is_feriado ? 'FR' : '-'));
+      if (sigla) siglasUsadas.add(sigla.toUpperCase());
+      else if (item?.is_ferias) siglasUsadas.add('FE');
+      else if (item?.is_feriado) siglasUsadas.add('FR');
+
+      const extras = Array.isArray(item?.outras_alocacoes) && item.outras_alocacoes.length > 0
+        ? `<div style="font-size:7px; color:#0f766e; margin-top:1px;">${item.outras_alocacoes.map((o: any) => escapeHtml(o.sigla)).join('/')}</div>`
+        : '';
+
+      const bg = item?.is_ferias
+        ? '#ffe4e6'
+        : (item?.is_feriado && !sigla ? '#fef2f2' : (wk ? '#f1f5f9' : '#ffffff'));
+
+      diasCells += `<td style="background:${bg}; padding:2px 1px; text-align:center; font-size:8.5px; font-weight:bold; border:1px solid #cbd5e1;">${escapeHtml(val)}${extras}</td>`;
+    }
+
+    const chEscalado = row.total_horas_escaladas ?? 0;
+    const chInformada = row.carga_horaria_informada ? ` / ${row.carga_horaria_informada}h` : '';
+    const postoInfo = row.posto_nome && row.posto_nome !== 'Geral' ? ` (${row.posto_nome})` : '';
+
+    rowsHtml += `
+      <tr>
+        <td style="padding:3px 5px; font-size:9px; border:1px solid #cbd5e1; white-space:nowrap;">
+          <b>${escapeHtml(row.matricula)} - ${escapeHtml(row.nome)}</b><br/>
+          <span style="font-size:8px; color:#475569;">${escapeHtml(row.cargo || '-')}${escapeHtml(postoInfo)}${row.vinculo ? ` · ${escapeHtml(row.vinculo)}` : ''}</span>
+        </td>
+        ${diasCells}
+        <td style="padding:3px; text-align:center; font-size:8.5px; font-weight:bold; border:1px solid #cbd5e1; white-space:nowrap;">
+          ${escapeHtml(chEscalado)}h<span style="font-weight:normal; color:#64748b; font-size:7.5px;">${escapeHtml(chInformada)}</span>
+        </td>
+        <td style="padding:3px 4px; text-align:center; font-size:8px; border:1px solid #cbd5e1; white-space:nowrap;">
+          ${escapeHtml(getStatusTextoLimpo(row.grade_status))}
+        </td>
+      </tr>
+    `;
+  });
+
+  const legendasHtml = Array.from(siglasUsadas)
+    .sort()
+    .map(
+      (s) =>
+        `<span style="display:inline-block; margin-right:8px; margin-bottom:4px; padding:2px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:8px; background:#f8fafc;"><b>${escapeHtml(s)}</b>: ${escapeHtml(getDescricaoLegendaPrint(s))}</span>`
+    )
+    .join('');
+
+  const usuarioEmissao = authStore.user?.username || '';
+  const dataEmissao = new Date().toLocaleString('pt-BR');
+
+  const htmlDoc = `
+    <!DOCTYPE html>
+    <html lang="pt-BR">
+    <head>
+      <meta charset="UTF-8" />
+      <title>HC Escalas - ${escapeHtml(unidadeTitulo)} - ${escapeHtml(mesNome)}/${anoVal}</title>
+      <style>
+        @page { size: A4 landscape; margin: 10mm; }
+        * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 12px; position: relative; }
+        .watermark-rascunho {
+          position: fixed;
+          top: 50%;
+          left: 50%;
+          transform: translate(-50%, -50%) rotate(-30deg);
+          font-size: 110px;
+          font-weight: 900;
+          letter-spacing: 14px;
+          color: rgba(185, 28, 28, 0.13);
+          text-transform: uppercase;
+          pointer-events: none;
+          user-select: none;
+          white-space: nowrap;
+          z-index: 9999;
+        }
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1e3a8a; padding-bottom: 8px; margin-bottom: 10px; gap: 12px; position: relative; z-index: 1; }
+        .title { font-size: 13.5px; font-weight: bold; color: #1e3a8a; }
+        .subtitle { font-size: 10.5px; color: #334155; margin-top: 2px; }
+        .meta { text-align: right; font-size: 9.5px; color: #334155; white-space: nowrap; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 10px; position: relative; z-index: 1; }
+        .legend-box { border-top: 1px solid #cbd5e1; padding-top: 8px; margin-top: 8px; font-size: 8.5px; position: relative; z-index: 1; }
+        @media print { .no-print { display: none !important; } body { padding: 0; } }
+      </style>
+    </head>
+    <body>
+      <div class="watermark-rascunho">RASCUNHO</div>
+      <div class="no-print" style="margin-bottom:12px; padding:8px 12px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:12px; color:#1e3a8a;"><b>Impressão da Escala Selecionada (Rascunho)</b> — Selecione sua impressora ou "Salvar como PDF" (A4 Paisagem).</span>
+        <button onclick="window.print()" style="background:#1d4ed8; color:white; border:none; padding:6px 14px; border-radius:6px; font-weight:bold; cursor:pointer;">Imprimir / Salvar PDF</button>
+      </div>
+      <div class="header">
+        <div>
+          <div class="title">HOSPITAL DAS CLÍNICAS DA UFPE / EBSERH — DIVISÃO DE GESTÃO DE PESSOAS (DIVGP)</div>
+          <div class="subtitle">HC Escalas · <b>${escapeHtml(filtrosPartes.join(' · '))}</b></div>
+        </div>
+        <div class="meta">
+          <div><b>Competência: ${escapeHtml(mesNome)} / ${anoVal}</b> · ${rows.length} colaborador(es)</div>
+          <div>Emitido em: ${escapeHtml(dataEmissao)}${usuarioEmissao ? ` · por ${escapeHtml(usuarioEmissao)}` : ''}</div>
+          <div style="color:#b91c1c; font-weight:bold;">DOCUMENTO DE CONFERÊNCIA — RASCUNHO</div>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th style="background:#f8fafc; padding:4px 5px; text-align:left; font-size:9px; border:1px solid #cbd5e1;">Profissional (SIAPE · Nome · Cargo · Posto)</th>
+            ${headersDiasHtml}
+            <th style="background:#f8fafc; padding:4px; text-align:center; font-size:9px; border:1px solid #cbd5e1;">CH</th>
+            <th style="background:#f8fafc; padding:4px; text-align:center; font-size:9px; border:1px solid #cbd5e1;">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+        </tbody>
+      </table>
+      ${legendasHtml ? `<div class="legend-box"><div style="font-weight:bold; margin-bottom:4px;">LEGENDA DE CÓDIGOS DE ESCALA E TURNOS:</div><div>${legendasHtml}</div></div>` : ''}
+    </body>
+    </html>
+  `;
+
+  const printWin = window.open('', '_blank', 'width=1200,height=800');
+  if (printWin) {
+    printWin.document.open();
+    printWin.document.write(htmlDoc);
+    printWin.document.close();
+    setTimeout(() => {
+      printWin.focus();
+      printWin.print();
+    }, 350);
+  } else {
+    window.print();
   }
 };
 
@@ -6361,6 +6627,23 @@ const copiarForm = reactive({
   target_posto_id: null as number | null,
   target_mes: 1,
   target_ano: 2026
+});
+
+const resumoAlinhamentoCopia = computed(() => {
+  const sMes = Number(copiarForm.source_mes);
+  const sAno = Number(copiarForm.source_ano);
+  const tMes = Number(copiarForm.target_mes);
+  const tAno = Number(copiarForm.target_ano);
+  if (sMes === tMes && sAno === tAno) {
+    return 'Mesmo mês/ano selecionado — cópia direta dia a dia mantendo o calendário atual.';
+  }
+  const diasCompletos = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+  const srcFirstDow = new Date(sAno, sMes - 1, 1).getDay();
+  const tgtFirstDow = new Date(tAno, tMes - 1, 1).getDay();
+  const startSrcDay = 1 + ((tgtFirstDow - srcFirstDow + 7) % 7);
+  const diaFormatado = String(startSrcDay).padStart(2, '0');
+  const artigo = (tgtFirstDow === 0 || tgtFirstDow === 6) ? 'do 1º' : 'da 1ª';
+  return `O dia 01/${String(tMes).padStart(2, '0')}/${tAno} (${diasCompletos[tgtFirstDow]}) será preenchido a partir ${artigo} ${diasCompletos[tgtFirstDow]} da origem (dia ${diaFormatado}/${String(sMes).padStart(2, '0')}/${sAno}), mantendo cada dia da semana alinhado (Seg–Dom), ciclos de plantão e respeitando férias e feriados do mês destino.`;
 });
 
 // Colaboradores que têm grade/escala cadastrada no mês de origem, respeitando os filtros ativos

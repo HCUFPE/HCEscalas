@@ -2761,6 +2761,89 @@ class GradeProvider:
                 return True
             return False
 
+        _, source_last_day = calendar.monthrange(source_ano, source_mes)
+        source_first_wd = date(source_ano, source_mes, 1).weekday()  # 0=Seg .. 6=Dom
+        target_first_wd = start_of_target_month.weekday()
+        # Primeiro dia do mês de origem que cai no mesmo dia da semana do dia 01 do mês de destino
+        start_src_day = 1 + ((target_first_wd - source_first_wd) % 7)
+
+        def map_target_day_to_source_day(target_day_num: int) -> int:
+            """
+            Mapeia cada dia do mês destino para o dia correspondente do mês origem
+            alinhado pelo dia da semana (Seg->Seg, Ter->Ter, ..., Dom->Dom).
+            Quando o deslocamento ultrapassa o último dia do mês origem, recua exatamente
+            28 dias (4 semanas completas), preservando dia da semana e ciclos 12x36.
+            """
+            if source_ano == target_ano and source_mes == target_mes:
+                return target_day_num
+            raw_src_day = start_src_day + (target_day_num - 1)
+            if raw_src_day > source_last_day:
+                raw_src_day -= 28
+            return raw_src_day
+
+        def build_dias_copiados(src_grade_obj: Grade, func_ferias_list: list) -> List[Dict[str, Any]]:
+            source_dias = {d.dia: d for d in src_grade_obj.dias}
+
+            # Fallback por dia da semana caso o dia mapeado na origem tenha sido feriado/férias/recesso
+            turnos_validos_por_wd: Dict[int, List[GradeDia]] = {}
+            for d_num in range(1, source_last_day + 1):
+                d_obj = source_dias.get(d_num)
+                if d_obj and d_obj.legenda_sigla and not is_afastamento_ou_ferias_ou_feriado(d_obj.legenda_sigla, d_obj.descricao):
+                    wd_src = date(source_ano, source_mes, d_num).weekday()
+                    turnos_validos_por_wd.setdefault(wd_src, []).append(d_obj)
+
+            dias_para_inserir: List[Dict[str, Any]] = []
+            for dia_num in range(1, target_last_day + 1):
+                dia_date = date(target_ano, target_mes, dia_num)
+
+                # Se o colaborador estiver de férias nesse dia no mês destino, bloqueia cópia de escala de trabalho e insere 'FE' (exceto domingos)
+                if any(ff.data_inicio <= dia_date <= ff.data_fim for ff in func_ferias_list):
+                    if dia_date.weekday() != 6:
+                        dias_para_inserir.append({
+                            "dia": dia_num,
+                            "escala_id": None,
+                            "legenda_sigla": "FE",
+                            "descricao": "Férias"
+                        })
+                    continue
+
+                # Se o dia no mês destino for feriado, NÃO copia escala de trabalho para ele
+                if dia_num in feriados_alvo_dias:
+                    continue
+
+                mapped_src_day = map_target_day_to_source_day(dia_num)
+                src_dia = source_dias.get(mapped_src_day)
+                if not src_dia:
+                    continue
+
+                # Se na origem o dia mapeado era férias, feriado, recesso ou afastamento,
+                # tenta recuperar o turno habitual desse mesmo dia da semana em outra semana do mês de origem
+                if is_afastamento_ou_ferias_ou_feriado(src_dia.legenda_sigla, src_dia.descricao):
+                    if source_ano == target_ano and source_mes == target_mes:
+                        continue
+                    candidatos_wd = turnos_validos_por_wd.get(dia_date.weekday(), [])
+                    if not candidatos_wd:
+                        continue
+                    # Escolhe o turno mais frequente nesse dia da semana no mês de origem
+                    freq_sigla: Dict[str, int] = {}
+                    for cand in candidatos_wd:
+                        key_s = (cand.legenda_sigla or "").strip().upper()
+                        freq_sigla[key_s] = freq_sigla.get(key_s, 0) + 1
+                    melhor_sigla = max(freq_sigla.items(), key=lambda kv: kv[1])[0]
+                    src_dia = next(
+                        (c for c in candidatos_wd if (c.legenda_sigla or "").strip().upper() == melhor_sigla),
+                        candidatos_wd[0]
+                    )
+
+                dias_para_inserir.append({
+                    "dia": dia_num,
+                    "escala_id": src_dia.escala_id,
+                    "legenda_sigla": src_dia.legenda_sigla,
+                    "descricao": src_dia.descricao
+                })
+
+            return dias_para_inserir
+
         created_or_updated_grades = []
 
         # Cenário 1: Cópia de múltiplos colaboradores de origem para si mesmos no mês/ano destino
@@ -2784,39 +2867,7 @@ class GradeProvider:
                 )
 
                 func_ferias_list = ferias_por_func.get(f_id, [])
-
-                source_dias = {d.dia: d for d in src_grade.dias}
-                dias_para_inserir = []
-                for dia_num in range(1, target_last_day + 1):
-                    dia_date = date(target_ano, target_mes, dia_num)
-
-                    # Se o colaborador estiver de férias nesse dia no mês destino, bloqueia cópia de escala de trabalho e insere 'FE' (exceto domingos)
-                    if any(ff.data_inicio <= dia_date <= ff.data_fim for ff in func_ferias_list):
-                        if dia_date.weekday() != 6:
-                            dias_para_inserir.append({
-                                "dia": dia_num,
-                                "escala_id": None,
-                                "legenda_sigla": "FE",
-                                "descricao": "Férias"
-                            })
-                        continue
-
-                    # Se o dia no mês destino for feriado, NÃO copia escala de trabalho para ele
-                    if dia_num in feriados_alvo_dias:
-                        continue
-
-                    src_dia = source_dias.get(dia_num)
-                    if src_dia:
-                        # Se na origem o dia era férias, feriado ou afastamento, NÃO copia
-                        if is_afastamento_ou_ferias_ou_feriado(src_dia.legenda_sigla, src_dia.descricao):
-                            continue
-
-                        dias_para_inserir.append({
-                            "dia": dia_num,
-                            "escala_id": src_dia.escala_id,
-                            "legenda_sigla": src_dia.legenda_sigla,
-                            "descricao": src_dia.descricao
-                        })
+                dias_para_inserir = build_dias_copiados(src_grade, func_ferias_list)
 
                 if existing_grade:
                     updated = await GradeProvider.update(
@@ -2861,8 +2912,6 @@ class GradeProvider:
         if not source_grade:
             raise ValueError("Grade de origem não encontrada.")
 
-        source_dias = {d.dia: d for d in source_grade.dias}
-
         for target_func_id in target_func_ids:
             posto_final = target_posto_id or source_grade.posto_id
             existing_grade = await GradeProvider.get_by_funcionario_unidade_mes_ano(
@@ -2870,38 +2919,7 @@ class GradeProvider:
             )
 
             func_ferias_list = ferias_por_func.get(target_func_id, [])
-
-            dias_para_inserir = []
-            for dia_num in range(1, target_last_day + 1):
-                dia_date = date(target_ano, target_mes, dia_num)
-
-                # Se o colaborador estiver de férias nesse dia no mês destino, bloqueia cópia de escala de trabalho e insere 'FE' (exceto domingos)
-                if any(ff.data_inicio <= dia_date <= ff.data_fim for ff in func_ferias_list):
-                    if dia_date.weekday() != 6:
-                        dias_para_inserir.append({
-                            "dia": dia_num,
-                            "escala_id": None,
-                            "legenda_sigla": "FE",
-                            "descricao": "Férias"
-                        })
-                    continue
-
-                # Se o dia no mês destino for feriado, NÃO copia
-                if dia_num in feriados_alvo_dias:
-                    continue
-
-                src_dia = source_dias.get(dia_num)
-                if src_dia:
-                    # Se na origem o dia era férias, feriado ou afastamento, NÃO copia
-                    if is_afastamento_ou_ferias_ou_feriado(src_dia.legenda_sigla, src_dia.descricao):
-                        continue
-
-                    dias_para_inserir.append({
-                        "dia": dia_num,
-                        "escala_id": src_dia.escala_id,
-                        "legenda_sigla": src_dia.legenda_sigla,
-                        "descricao": src_dia.descricao
-                    })
+            dias_para_inserir = build_dias_copiados(source_grade, func_ferias_list)
 
             posto_final = target_posto_id or source_grade.posto_id
 

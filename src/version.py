@@ -3,7 +3,7 @@ Módulo de Versionamento Semântico (SemVer) — Framework SETISD
 =============================================================
 """
 
-VERSION = "1.3.38"
+VERSION = "1.3.40"
 APP_NAME = "HC Escalas"
 SYSTEM_TITLE = "HC Escalas — Sistema de Gestão de Escalas de Serviço (HC-UFPE / EBSERH)"
 ORGANIZATION = "Hospital das Clínicas da UFPE (HC-UFPE / EBSERH)"
